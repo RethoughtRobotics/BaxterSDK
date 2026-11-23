@@ -2,7 +2,7 @@
 
   subscribes  /sim/state (the sim's MuJoCo qpos, stamped, 25 Hz), /sim/lighting
   publishes   /cameras/{arm}_hand_camera/image (640 x 400 bgra8, as the robot) and, in the cup
-              scene, the lab's third_eye (lab.toml), each with its camera_info
+              scene, the lab's third_eye (lab.toml, --third-eye picks which), each with its camera_info
 
 The sim (baxter_ros) only streams its state: rendering three cameras inside it starved its physics
 loop of Python's GIL, so the arms ran at 83 % of real time. This process builds the same scene,
@@ -67,11 +67,11 @@ class Rig:
     from a qpos and rendered to arrays, with no ROS: SimCameras publishes from it, and recorded attempts
     (their /sim/state) can be rendered again from it with a scene factor changed."""
 
-    def __init__(self, scene='lift', table=True):
+    def __init__(self, scene='lift', table=True, third_eye=scenes.THIRD_EYE):
         self.env = make_env(render=False)
         self.env.reset()
         if scene == 'cup':
-            self.env = scenes.build_cup_scene(self.env)
+            self.env = scenes.build_cup_scene(self.env, third_eye)
         m = self.m = self.env.sim.model._model
         self.d = self.env.sim.data._data
         if not table:  # as the sim: the table in geom group 5, which cameras do not draw
@@ -95,7 +95,7 @@ class Rig:
                 (w, h), (f, f), (w / 2, h / 2), 'bgra8', np.flatnonzero(m.geom_bodyid == housing),
             )  # fmt: skip
         if scene == 'cup':
-            eye = scenes.LAB['third_eye']
+            eye = scenes.THIRD_EYES[third_eye]
             self.specs['third_eye'] = (
                 'third_eye', eye['topic'], eye['frame_id'], eye['size'], eye['focal'], eye['principal'],
                 eye['encoding'], [],
@@ -126,8 +126,8 @@ class Rig:
 class SimCameras:
     """The rig's cameras as the robot publishes them, posed from /sim/state."""
 
-    def __init__(self, node, scene='lift', table=True):
-        self.rig = Rig(scene, table)
+    def __init__(self, node, scene='lift', table=True, third_eye=scenes.THIRD_EYE):
+        self.rig = Rig(scene, table, third_eye)
         self.cameras = [Camera(node, name, *spec[1:]) for name, spec in self.rig.specs.items()]
         if scene == 'cup':
             node.create_subscription(
@@ -151,12 +151,13 @@ def main():
     parser = argparse.ArgumentParser(description="The simulated Baxter's cameras")
     parser.add_argument('--scene', choices=('lift', 'cup'), default='lift')
     parser.add_argument('--no-table', action='store_true')
+    parser.add_argument('--third-eye', choices=sorted(scenes.THIRD_EYES), default=scenes.THIRD_EYE)
     args, ros_args = parser.parse_known_args()
     if os.environ.get('MUJOCO_GL') != 'egl':
         parser.error('render through EGL: set MUJOCO_GL=egl (launch_sim.sh does)')
     rclpy.init(args=['sim_cameras', *ros_args])
     node = rclpy.create_node('sim_cameras')
-    SimCameras(node, args.scene, table=not args.no_table)
+    SimCameras(node, args.scene, table=not args.no_table, third_eye=args.third_eye)
     print('Simulated cameras up.', flush=True)
     try:
         rclpy.spin(node)

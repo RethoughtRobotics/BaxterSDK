@@ -18,6 +18,8 @@ from scipy.spatial.transform import Rotation
 LAB = tomllib.loads((Path(__file__).parent / 'lab.toml').read_text())
 TABLE_TOP = LAB['table']['top']  # m, base frame
 TABLE_CENTER, TABLE_HALF = LAB['table']['center'], LAB['table']['half']  # m, base frame
+THIRD_EYES = {name: cam for name, cam in LAB['third_eye'].items() if isinstance(cam, dict)}  # lab.toml [third_eye.*]
+THIRD_EYE = LAB['third_eye']['camera']  # the one the lab uses now
 CUP_RADIUS, CUP_HEIGHT, CUP_WALL = 0.03, 0.09, 0.004  # m
 CONTAINER_HALF, CONTAINER_HEIGHT, CONTAINER_WALL = 0.06, 0.05, 0.005  # m: 12 cm square inside
 # Where real cups were grasped (x 0.46 to 0.95, y -0.20 to 0.44) and released (x 0.42 to 0.94, y -0.28
@@ -224,9 +226,10 @@ def base_pose(env):
     return d.xpos[b].copy(), d.xmat[b].reshape(3, 3).copy()
 
 
-def build_cup_scene(env):
-    """Rebuild env's model as the lab (lab.toml: its table and third_eye camera) with the cup and the
-    container; the task's pot is moved out of reach. Returns env, reset onto the new model."""
+def build_cup_scene(env, third_eye=THIRD_EYE):
+    """Rebuild env's model as the lab (lab.toml: its table and the third_eye camera named, a key of
+    THIRD_EYES) with the cup and the container; the task's pot is moved out of reach. Returns env, reset
+    onto the new model."""
     pb, Rb = base_pose(env)
     root = ET.fromstring(env.sim.model.get_xml())
     world = root.find('worldbody')
@@ -242,7 +245,7 @@ def build_cup_scene(env):
             geom.set('rgba', '0 0 0 0')  # the legs are sized for the old table
     world.append(_cup('cup'))
     world.append(_container('container'))
-    world.append(_camera('third_eye', LAB['third_eye'], pb, Rb))
+    world.append(_camera('third_eye', THIRD_EYES[third_eye], pb, Rb))
     _floor(root, LAB['floor'])
     _lights(root, LAB['lighting'], pb, Rb)
     env.reset_from_xml_string(ET.tostring(root, encoding='unicode'))

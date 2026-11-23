@@ -1,11 +1,12 @@
 #!/bin/bash
 # Teleop the simulated Baxter: starts the sim and RViz, untucks, then opens run_teleop.sh.
-# Usage: scripts/run_sim_teleop.sh [--vr] [--table|--objects|--cup] [--cameras] [--headless] [--no-rviz] [run_teleop.sh options]
+# Usage: scripts/run_sim_teleop.sh [--vr] [--table|--objects|--cup] [--cameras] [--zed|--realsense] [--headless] [--no-rviz] [run_teleop.sh options]
 #   --vr       live VR (start libsurvive_ros2 first); default keyboard
 #   --table    keep the table
 #   --objects  keep the table and its objects
 #   --cup      the BlueCupRedContainer scene: real table height, cup, container
 #   --cameras  the robot's cameras (and the lab's third_eye with --cup), as for recording
+#   --zed, --realsense  which third_eye the sim renders (default: lab.toml's third_eye.camera)
 #   --headless no MuJoCo viewer
 #   --no-rviz  no RViz (with --headless, nothing needs a display: a cluster job)
 #   run_teleop.sh options, e.g. --left, --policy (scripts/run_teleop.sh -h)
@@ -34,6 +35,8 @@ for a in "$@"; do
         --headless) SIM_OPTS+=(--no-viewer) ;;
         --no-rviz) RVIZ="" ;;
         --cameras) SIM_OPTS+=(--cameras) ;;
+        --zed) SIM_OPTS+=(--third-eye=zed2i) ;;
+        --realsense) SIM_OPTS+=(--third-eye=realsense) ;;
         --left | --right) ARM="${a#--}"; ARGS+=("$a") ;;
         *) ARGS+=("$a") ;;
     esac
@@ -87,10 +90,11 @@ if [[ "$INPUT" == vr ]]; then
                   | sed -n 's/^ROS_DOMAIN_ID=//p' | grep . || echo 0)), then press A."; exit 1; }
 fi
 
+# --no-camera: the sim renders third_eye (--cameras); a real camera plugged in would publish on the same topic
 if [[ "$INPUT" == policy ]]; then
-    "${SCRIPT_DIR}/run_teleop.sh" "${ARGS[@]}"
+    "${SCRIPT_DIR}/run_teleop.sh" --no-camera "${ARGS[@]}"
 else
-    "${SCRIPT_DIR}/run_teleop.sh" --input "$INPUT" "${ARGS[@]}"
+    "${SCRIPT_DIR}/run_teleop.sh" --no-camera --input "$INPUT" "${ARGS[@]}"
 fi
 echo "Sim and RViz are running. Ctrl+C here to stop them."
 wait "${groups[@]}"

@@ -5,7 +5,8 @@
 #                            the teleop, tuck_arms and RViz drive it like the real one.
 #                            Options: --no-viewer, --empty (pot moved out of reach, for controller
 #                            tests), --scene cup, --cameras (the robot's cameras, and the lab's in
-#                            the cup scene: baxter_mujoco/cameras.py, its own process). Needs ROS 2
+#                            the cup scene: baxter_mujoco/cameras.py, its own process),
+#                            --third-eye=NAME (the lab's camera, lab.toml [third_eye.NAME]). Needs ROS 2
 #                            Kilted and this workspace built (BAXTER_WS).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -24,12 +25,17 @@ pids=()
 trap 'kill "${pids[@]}" 2>/dev/null' EXIT
 pgrep -f rmw_zenohd >/dev/null || { ros2 run rmw_zenoh_cpp rmw_zenohd >/dev/null 2>&1 & pids+=($!); }
 args=()
+camera_args=()
 for a in "$@"; do
-    if [[ "$a" == --cameras ]]; then CAMERAS=1; else args+=("$a"); fi
+    case "$a" in
+        --cameras) CAMERAS=1 ;;
+        --third-eye=*) camera_args+=("$a") ;;  # only the cameras process renders it
+        *) args+=("$a") ;;
+    esac
 done
 if [[ -n "${CAMERAS:-}" ]]; then
     # Offscreen through EGL: GLX offscreen contexts beside a viewer segfault Xorg on the NVIDIA 535 driver
-    MUJOCO_GL=egl uv run --group ros python -m baxter_mujoco.cameras "${args[@]}" &
+    MUJOCO_GL=egl uv run --group ros python -m baxter_mujoco.cameras "${args[@]}" "${camera_args[@]}" &
     pids+=($!)
 fi
 uv run --group ros python -m baxter_mujoco.baxter_ros "${args[@]}"
