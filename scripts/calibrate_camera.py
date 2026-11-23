@@ -34,21 +34,29 @@ OUTLIER = 0.8  # a frame whose silhouette IoU is below this fraction of the medi
 NEAR = 15  # px: how close to the robot mask a person counts as occluding it
 STILL = 0.05  # rad/s: max arm joint speed for a frame to be used, so image and joint angles agree despite sync jitter
 SYNC = 0.02  # s: max gap between an image and its nearest joint state
-# The arms and grippers, not the torso or pedestal: the table hides those, and a rendered part the mask cannot see
-# would pull the camera pose toward the occluder.
-LINKS = ('left_', 'right_', 'l_gripper', 'r_gripper')
-# Rough guess of the camera in base (EasyHeC tolerates about 0.1 m and 15 degrees for a camera this far from the robot,
-# per the simple-easyhec README): x y z (m), then pitch (deg the view tips below horizontal, looking along +x) and roll
-# (deg about the view axis). The third-eye camera sits on a pole above the head looking steeply down at the table, and
-# is turned so the arms enter from the image's left: image right is +x (forward), image up is +y (Baxter's left).
-GUESS = (0.1, 0.0, 1.1, 70.0, -90.0)
-# The sampled search box around it: x y z (m), pitch, roll (deg), plus yaw about base z within +-SEARCH_YAW.
-SEARCH_LO, SEARCH_HI, SEARCH_YAW, SEARCH_SAMPLES = (
-    (-0.3, -0.3, 0.5, 30.0, -130.0),
-    (0.8, 0.3, 1.6, 90.0, -50.0),
-    30.0,
-    3000,
-)
+# The arms and grippers, not the torso or pedestal: from the RealSense above the head the table hides those, and a
+# rendered part the mask cannot see would pull the camera pose toward the occluder. Facing the robot, the ZED 2i sees
+# the torso and head above the table, and SAM3's robot mask covers them, so they are rendered too.
+ARMS = ('left_', 'right_', 'l_gripper', 'r_gripper')
+# Per camera: a rough guess of its pose in base and the box the coarse search samples around it (EasyHeC tolerates
+# about 0.1 m and 15 degrees for a camera this far from the robot, per the simple-easyhec README). Each pose is x y z
+# (m), then pitch (deg the view tips below horizontal), roll (deg about the view axis) and yaw (deg about base z; 0
+# looks along +x). The RealSense sits on a pole above the head looking steeply down at the table, turned so the arms
+# enter from the image's left: image right is +x (forward), image up is +y (Baxter's left). The ZED 2i stands past
+# the far end of the table looking back at the robot, image upright: image right is +y.
+CAMERAS = {
+    'realsense': {
+        'links': ARMS,
+        'guess': (0.1, 0.0, 1.1, 70.0, -90.0, 0.0),
+        'search': ((-0.3, -0.3, 0.5, 30.0, -130.0, -30.0), (0.8, 0.3, 1.6, 90.0, -50.0, 30.0)),
+    },
+    'zed2i': {
+        'links': (*ARMS, 'torso', 'head', 'screen', 'display'),
+        'guess': (1.6, 0.05, 1.3, 55.0, 0.0, 180.0),
+        'search': ((1.0, -0.5, 0.6, 25.0, -25.0, 150.0), (2.4, 0.5, 2.0, 85.0, 25.0, 210.0)),
+    },
+}
+SEARCH_SAMPLES = 3000
 
 
 # --------------------------------------------------------------------------- export (ROS Python)
@@ -162,9 +170,9 @@ def masks(out, rai_dir, threshold, max_person, device):
 
 
 # --------------------------------------------------------------------------- solve and verify (simple_easyhec)
-def robot_model(ws_dir, out):
-    """Baxter's URDF with package:// paths resolved, and the arm and gripper links with their visual meshes placed by
-    each visual's origin (simple-easyhec's example ignores it; Baxter's visuals are offset from their links)."""
+def robot_model(ws_dir, out, prefixes):
+    """Baxter's URDF with package:// paths resolved, and the links named by `prefixes` with their visual meshes placed
+    by each visual's origin (simple-easyhec's example ignores it; Baxter's visuals are offset from their links)."""
     from easyhec.utils.utils_3d import merge_meshes
     from urchin import URDF
 
@@ -176,7 +184,7 @@ def robot_model(ws_dir, out):
     urdf = URDF.load(str(resolved))
     links, meshes = [], []
     for link in urdf.links:
-        if not link.name.startswith(LINKS):
+        if not link.name.startswith(prefixes):
             continue
         parts = []
         for visual in link.visuals:
@@ -205,26 +213,26 @@ def link_poses(urdf, links, frames):
 
 
 def guess(values):
-    """The rough guess as an OpenCV extrinsic: roll about the view axis first, then pitch (+ about y tips the view, x,
-    downward)."""
+    """A pose (x y z pitch roll yaw) as an OpenCV extrinsic: roll about the view axis first, then pitch (+ about y tips
+    the view, x, downward), then yaw about base z; the position is not rotated."""
     from easyhec.utils.camera_conversions import ros2opencv
     from transforms3d.euler import euler2mat
 
-    x, y, z, pitch, roll = values
+    x, y, z, pitch, roll, yaw = values
     pose = np.eye(4)
-    pose[:3, :3] = euler2mat(np.radians(roll), np.radians(pitch), 0)
+    pose[:3, :3] = euler2mat(np.radians(yaw), np.radians(pitch), np.radians(roll), 'rzyx')
     pose[:3, 3] = x, y, z
     return ros2opencv(pose)
 
 
-def solve(out, ws_dir, iterations, initial, search):
+def solve(out, ws_dir, iterations, initial, search, prefixes):
     """EasyHeC on every kept frame, then once more without the frames its result disagrees with: a mask that misses an
     arm (SAM3 sometimes does) or covers a held tool pulls the pose, and shows as a silhouette IoU far below the rest."""
     import torch
     from easyhec.optim.optimize import optimize
     from easyhec.utils.camera_conversions import opencv2ros
 
-    urdf, links, meshes = robot_model(ws_dir, out)
+    urdf, links, meshes = robot_model(ws_dir, out, prefixes)
     poses, images, masks_, K, bags = load(out, urdf, links)
     h, w = images.shape[1:3]
     print(f'{len(images)} frames at {w}x{h}, {len(links)} links')
@@ -249,7 +257,7 @@ def solve(out, ws_dir, iterations, initial, search):
         )
 
     use = np.ones(len(images), bool)
-    extrinsic = fit(coarse(meshes, poses, masks_, K, SEARCH_SAMPLES) if search else guess(initial), use)
+    extrinsic = fit(coarse(meshes, poses, masks_, K, search, SEARCH_SAMPLES) if search else guess(initial), use)
     ious = iou(silhouettes(meshes, poses, K, extrinsic, h, w), masks_)
     use = ious >= OUTLIER * np.median(ious)
     if not use.all():
@@ -262,11 +270,11 @@ def solve(out, ws_dir, iterations, initial, search):
     report(out / 'solve', images, rendered, masks_, ious, use)
 
 
-def verify(out, held, ws_dir):
+def verify(out, held, ws_dir, prefixes):
     """Render the robot with the solved pose on frames the solve never saw, and score the silhouette against their
     masks. IoU near the masks' own quality (about 0.9 for clean SAM3 masks) means the pose transfers."""
     extrinsic = np.load(out / 'extrinsic_opencv.npy')
-    urdf, links, meshes = robot_model(ws_dir, held)
+    urdf, links, meshes = robot_model(ws_dir, held, prefixes)
     poses, images, masks_, K, _ = load(held, urdf, links)
     rendered = silhouettes(meshes, poses, K, extrinsic, *images.shape[1:3])
     report(held / 'verify', images, rendered, masks_, iou(rendered, masks_), np.ones(len(images), bool))
@@ -318,7 +326,7 @@ def silhouettes(meshes, poses, K, extrinsic, h, w):
     return np.stack([renderer.render_mask(v, faces, K, E).cpu().numpy() > 0.5 for v in verts])
 
 
-def coarse(meshes, poses, masks_, K, samples, seed=0):
+def coarse(meshes, poses, masks_, K, box, samples, seed=0):
     """A start for EasyHeC by sampling (as EasyHeC++ does): random camera poses in a wide box around the rough guess,
     each scored by the mean silhouette IoU on a few frames at 1/4 resolution. EasyHeC only refines: from a pose where
     the rendered robot misses the masks there is no gradient to follow."""
@@ -340,18 +348,10 @@ def coarse(meshes, poses, masks_, K, samples, seed=0):
     Ks[2, 2] = 1
     renderer = NVDiffrastRenderer(h, w)
     verts, faces = robot_in_base(meshes, poses[sub])
-    lo, hi = np.array(SEARCH_LO), np.array(SEARCH_HI)
+    lo, hi = np.array(box[0]), np.array(box[1])
     best, best_score = None, -1.0
     for _ in range(samples):
-        g = lo + rng.random(5) * (hi - lo)
-        yaw = rng.uniform(-SEARCH_YAW, SEARCH_YAW)
-        E = guess(g)
-        R = np.eye(
-            4
-        )  # yaw about base z, applied to the camera pose: pre-multiply the base-to-camera transform's inverse
-        c, s_ = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
-        R[:2, :2] = [[c, -s_], [s_, c]]
-        E = E @ np.linalg.inv(R)
+        E = guess(lo + rng.random(6) * (hi - lo))
         Et = torch.tensor(E).float().cuda()
         score = 0.0
         for v, m in zip(verts, small):
@@ -427,11 +427,13 @@ def main():
     s = sub.add_parser('solve')
     s.add_argument('out', type=Path)
     s.add_argument('--iterations', type=int, default=5000)
-    s.add_argument('--guess', type=float, nargs=5, default=GUESS, metavar=('X', 'Y', 'Z', 'PITCH', 'ROLL'))
-    s.add_argument('--no-search', action='store_true', help='start EasyHeC from --guess instead of the sampled search')
+    s.add_argument('--camera', choices=sorted(CAMERAS), default='zed2i', help='which rough guess and search box')
+    s.add_argument('--guess', type=float, nargs=6, metavar=('X', 'Y', 'Z', 'PITCH', 'ROLL', 'YAW'))
+    s.add_argument('--no-search', action='store_true', help='start EasyHeC from the guess, not the sampled search')
     v = sub.add_parser('verify')
     v.add_argument('out', type=Path)
     v.add_argument('held', type=Path)
+    v.add_argument('--camera', choices=sorted(CAMERAS), default='zed2i', help='which links to render')
     a = p.parse_args()
     ws_dir = Path(__file__).resolve().parents[1]
     if a.stage == 'export':
@@ -439,9 +441,11 @@ def main():
     elif a.stage == 'masks':
         masks(a.out, a.rai_dir, a.threshold, a.max_person, a.device)
     elif a.stage == 'solve':
-        solve(a.out, ws_dir, a.iterations, a.guess, not a.no_search)
+        camera = CAMERAS[a.camera]
+        search = None if a.no_search else camera['search']
+        solve(a.out, ws_dir, a.iterations, a.guess or camera['guess'], search, camera['links'])
     else:
-        verify(a.out, a.held, ws_dir)
+        verify(a.out, a.held, ws_dir, CAMERAS[a.camera]['links'])
 
 
 if __name__ == '__main__':
