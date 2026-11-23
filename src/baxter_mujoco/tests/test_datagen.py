@@ -60,3 +60,15 @@ def test_a_seeds_first_conditions_are_its_first_episode():
     later = conditions(CupTask(), 1000)
     next(later)
     assert next(later)[0] != layout
+
+
+@pytest.mark.parametrize('region', sorted(scenes.REGIONS))
+def test_region_layouts_keep_both_objects_inside_it(region):
+    lo, hi = scenes.REGIONS[region]
+    rng = np.random.default_rng(0)
+    layouts = np.array([CupTask(region).sample(rng) for _ in range(300)])
+    rim = scenes.CONTAINER_HALF + scenes.CONTAINER_WALL
+    assert (layouts[:, 0] - scenes.CUP_RADIUS >= lo).all() and (layouts[:, 0] + scenes.CUP_RADIUS <= hi).all()
+    assert (layouts[:, 2] - rim >= lo).all() and (layouts[:, 2] + rim <= hi).all()
+    assert layouts[:, [0, 2]].max() <= scenes.REACH_X
+    assert (np.hypot(layouts[:, 0] - layouts[:, 2], layouts[:, 1] - layouts[:, 3]) >= scenes.MIN_SEPARATION).all()

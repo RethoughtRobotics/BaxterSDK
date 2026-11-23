@@ -161,6 +161,11 @@ def main():
     )
     parser.add_argument('--cup-color', choices=sorted(scenes.CUP_COLORS), default='blue')
     parser.add_argument(
+        '--region',
+        choices=sorted(scenes.REGIONS),
+        help='place both objects in this part of the table (default: anywhere)',
+    )
+    parser.add_argument(
         '--conditions',
         help='JSON lines of {"layout": [...], "lighting": [...]}: one episode each, not the seed\'s draws',
     )
@@ -172,9 +177,8 @@ def main():
     if args.conditions:
         rows = [json.loads(line) for line in open(args.conditions) if line.strip()]
         given = [(row['layout'], row['lighting']) for row in rows]
-    Generator(node, TASKS[args.task], args.arm, args.cup_color).run(
-        args.episodes, args.seed, not args.lab_lighting, given
-    )
+    task = type(TASKS[args.task])(args.region)
+    Generator(node, task, args.arm, args.cup_color).run(args.episodes, args.seed, not args.lab_lighting, given)
     rclpy.shutdown()
 
 
