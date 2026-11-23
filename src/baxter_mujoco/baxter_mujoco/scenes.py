@@ -133,9 +133,11 @@ def _camera(name, cam, pb, Rb):
         resolution=f'{w} {h}',
         sensorsize=_f([w * pixel, h * pixel]),
         focal=_f([fx * pixel, fy * pixel]),
-        # MuJoCo's principal point is an offset from the image centre, y up; camera_info's is from
-        # the top-left corner, y down
-        principal=_f([(cx - w / 2) * pixel, (h / 2 - cy) * pixel]),
+        # camera_info's principal point is from the top-left corner. MuJoCo's is an offset from the
+        # image centre that moves the image point it projects to left for +x and down for +y, so
+        # both differences are negated (checked: a sphere rendered at a base-frame point lands on
+        # its pinhole projection, tests/test_cameras.py)
+        principal=_f([(w / 2 - cx) * pixel, (cy - h / 2) * pixel]),
     )
 
 
