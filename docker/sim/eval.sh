@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run one headless closed-loop evaluation in the sim image (docker/sim/Dockerfile), on a GPU machine.
 #   docker/sim/eval.sh [--gpu N] [--name NAME] MODEL [evaluator args...]
+#   docker/sim/eval.sh [--gpu N] [--name NAME] --datagen ...     scripted demonstrations (stack.sh)
+# MOUNT, a directory outside the home directory, is mounted too (where --datagen writes).
 # MODEL is a checkpoint directory; the evaluator args are baxter_mujoco.datagen.evaluate's
 # (--cup-color, --seeds, --out, --bags, --bag-images, ...), paths as seen on this machine. Several can
 # run at once: each container has its own network, Zenoh router and ROS domain.
@@ -23,6 +25,6 @@ HF="$(realpath -m "${HF_HOME:-$HOME/.cache/huggingface}")"
 # user on the host, so no --user (any other user in the container cannot read the home directory).
 exec docker run --rm --name "$NAME" --runtime nvidia --gpus "device=${GPU}" \
     -e HOME="$HOME" -v "$HOME:$HOME" -w "$WS" -e HF_HOME="$HF" -v "$HF:$HF" \
-    -e UV_NO_SYNC=1 \
+    ${MOUNT:+-v "$MOUNT:$MOUNT"} -e UV_NO_SYNC=1 \
     -e LOG_DIR="${LOG_DIR:-$HOME/.cache/baxter_sim/${NAME}}" \
     "$IMAGE" "${WS}/docker/sim/stack.sh" "$@"

@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Inside the sim image (docker/sim/eval.sh starts it): build what this checkout is missing, start the
 # headless stack as scripts/run_sim_teleop.sh --cup --cameras --left --policy-target does, run one
-# closed-loop evaluation, and stop.
+# closed-loop evaluation or record scripted demonstrations, and stop.
 #   stack.sh MODEL [evaluator args...]     e.g. stack.sh /path/ckpt --cup-color red --seeds 1000-1004 --out x.jsonl
-# ADAPTER (a nudge adapter directory) runs the policy with it at alpha 1.
+#   stack.sh --datagen NAME EPISODES SEED OUT [generator args...]   e.g. ... --region id
+#   stack.sh --finish NAME SESSION OUT PUSH [fleet logs...]   export SESSION as NAME, push if PUSH, render the logs
+# ADAPTER (a nudge adapter directory) runs the policy with it at alpha 1. --datagen records session NAME
+# under OUT/sessions (the RethoughtAI recorder, as on the robot) and logs the sim state to OUT/fleet.npz
+# (baxter_mujoco.fleet).
 # The container has its own network, so its Zenoh router and ROS domain are its own.
 set -eo pipefail
 WS="$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")"  # this BaxterSDK checkout
@@ -26,6 +30,15 @@ fi
 (cd "${WS}/src/baxter_mujoco" && uv sync -q --group ros)
 source "${WS}/scripts/env.sh"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-43}"
+if [[ "$MODEL" == --finish ]]; then  # no sim: the export (it reads the bags through ROS), push and fleet video
+    NAME="$1" SESSION="$2" OUT="$3" PUSH="$4"
+    shift 4
+    (cd "$RAI" && .venv/bin/adapt lerobot "$SESSION" --repo-id "andnetdeboer/${NAME}" \
+        --task 'Pick up the blue cup and place it in the red container' --labels measured --lead 0 --output "${OUT}/dataset")
+    [[ "$PUSH" != 1 ]] || (cd "$RAI" && .venv/bin/adapt push "${OUT}/dataset" --repo-id "andnetdeboer/${NAME}" --public)
+    cd "${WS}/src/baxter_mujoco"
+    exec uv run python -m baxter_mujoco.fleet render "${OUT}/fleet.mp4" "$@"
+fi
 if [[ -n "${ZENOH_PORT:-}" ]]; then  # a shared network (Apptainer on a cluster node): a router of our own
     cfg=/opt/ros/kilted/share/rmw_zenoh_cpp/config
     sed "s|\"tcp/\[::\]:7447\"|\"tcp/127.0.0.1:${ZENOH_PORT}\"|" "${cfg}/DEFAULT_RMW_ZENOH_ROUTER_CONFIG.json5" > "${LOG}/router.json5"
@@ -67,6 +80,33 @@ wait_for_topic /robot/joint_states 120
 ros2 run baxter_tools tuck_arms -u > "${LOG}/tuck.log" 2>&1
 start teleop "${WS}/.venv-ros/bin/python" -m baxter_teleop --input vr --arm left \
     --vr-config vr_axes_policy.yaml --vr-topic /policy/left/target --vr-trigger-topic /policy/left/trigger
+if [[ "$MODEL" == --datagen ]]; then
+    NAME="$1" EPISODES="$2" SEED="$3" OUT="$4"
+    shift 4
+    mkdir -p "${OUT}/sessions"
+    start recorder bash -c "cd '${RAI}' && source .venv/bin/activate && exec record record baxter.yaml \
+        --session '${NAME}' --no-viz --exclude right --output '${OUT}/sessions'"
+    recorder="${pids[-1]}"
+    cd "${WS}/src/baxter_mujoco"
+    start fleet uv run --group ros python -m baxter_mujoco.fleet log "${OUT}/fleet.npz"
+    fleet="${pids[-1]}"
+    sleep 10  # the recorder subscribed
+    # It can abort on exit, after its last episode (a ROS thread at interpreter shutdown): its saved episodes
+    # count, which sim_fleet.sh checks, not its exit status
+    uv run --group ros python -m baxter_mujoco.datagen.generate --task cup --episodes "$EPISODES" --seed "$SEED" "$@" \
+        || echo "generator exited with $?"
+    sleep 3
+    # The recorder takes the first Ctrl+C as the end of an episode and another as the end of the session; the
+    # logger saves on its first. Wait for both, so neither is cut off when the container stops.
+    for p in "$recorder" "$fleet"; do
+        for _ in $(seq 30); do
+            kill -0 "$p" 2>/dev/null || break
+            kill -INT -- "-${p}" 2>/dev/null || true
+            sleep 2
+        done
+    done
+    exit 0
+fi
 # shellcheck disable=SC2016  # the outer double quotes expand ${RAI} and ${MODEL}; the inner single quotes keep paths whole
 start policy bash -c "cd '${RAI}' && source launch/env.sh && exec ros2 launch launch/policy.launch.py \
     model:='${MODEL}' config:=configs/baxter.yaml device:=cuda${ADAPTER:+ adapter:='${ADAPTER}' alpha:=1.0}"
