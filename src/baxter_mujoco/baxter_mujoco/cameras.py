@@ -1,7 +1,9 @@
 """The simulated Baxter's cameras, rendered in their own process (launch_sim.sh --ros --cameras).
 
   subscribes  /sim/state (the sim's MuJoCo qpos, stamped, 25 Hz), /sim/lighting
-  publishes   /cameras/{arm}_hand_camera/image (640 x 400 bgra8, as the robot) and, in the cup
+  publishes   /cameras/{arm}_hand_camera/image (640 x 400 bgra8, as the robot), the same image on
+              its image/processed (on the robot, camera_correction_node.py's output; a render needs no
+              correction, and recorder and policies read that topic) and, in the cup
               scene, the lab's third_eye (lab.toml, --third-eye picks which), each with its camera_info
 
 The sim (baxter_ros) only streams its state: rendering three cameras inside it starved its physics
@@ -39,7 +41,9 @@ class Camera:
 
     def __init__(self, node, name, topic, frame_id, size, focal, principal, encoding, hidden):
         self.name, self.encoding = name, encoding
-        self.pub = node.create_publisher(Image, topic, 5)
+        self.pubs = [node.create_publisher(Image, topic, 5)]
+        if name.endswith('_hand'):
+            self.pubs.append(node.create_publisher(Image, f'{topic}/processed', 5))
         self.info_pub = node.create_publisher(CameraInfo, topic.rsplit('/', 1)[0] + '/camera_info', 5)
         (w, h), (fx, fy), (cx, cy) = size, focal, principal
         self.info = CameraInfo(width=int(w), height=int(h), distortion_model='plumb_bob', d=[0.0] * 5)
@@ -52,14 +56,16 @@ class Camera:
         """Publish camera_info and, while someone subscribes, the rig's image."""
         self.info.header.stamp = stamp
         self.info_pub.publish(self.info)
-        if not self.pub.get_subscription_count():
+        pubs = [pub for pub in self.pubs if pub.get_subscription_count()]
+        if not pubs:
             return
         w, h = self.info.width, self.info.height
         rgb = rig.render(self.name)
         data = np.dstack([rgb[..., ::-1], np.full((h, w), 255, np.uint8)]) if self.encoding == 'bgra8' else rgb
         msg = Image(height=h, width=w, encoding=self.encoding, step=w * data.shape[2], data=data.tobytes())
         msg.header.stamp, msg.header.frame_id = stamp, self.info.header.frame_id
-        self.pub.publish(msg)
+        for pub in pubs:
+            pub.publish(msg)
 
 
 class Rig:
