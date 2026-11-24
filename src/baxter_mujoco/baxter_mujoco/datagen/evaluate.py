@@ -5,9 +5,14 @@ Needs the sim with the task's scene, the teleop in policy mode and the policy ru
     scripts/run_sim_teleop.sh --cup --cameras --left --policy     # sim, cameras, RViz, teleop
     scripts/run_inference --NAME STEP                             # RethoughtAI: not started
     uv run --group ros python -m baxter_mujoco.datagen.evaluate --task cup --seeds 1000-1049 --out eval.jsonl
+    uv run --group ros python -m baxter_mujoco.datagen.evaluate --task cup --conditions eval_sets/cup_ood.jsonl \
+        --seeds 20000-20049 --out eval_ood.jsonl                                 # a frozen set (frozen.py)
 
 A seed's attempt has the layout and lighting the generator gives that seed's first episode
-(generate.conditions), the parked arms parked and the arm and gripper at home. The policy is then
+(generate.conditions; with --region, objects in that part of the table), or with --conditions the ones a
+frozen set recorded for it (--seeds then picks which of its seeds, default all), so policies compared on
+one set meet the same attempts whatever becomes of the generator; the arm and gripper start at home and
+the parked arms parked. The policy is then
 engaged through the runtime's engage service (as its scripts/start) for at most --timeout s, stopped at
 success or a stall, released and sent home. One JSON line per attempt (outcome.py); seeds already in
 --out are skipped, so a rerun resumes. With --bags, a bag per attempt of BAG_TOPICS (and the policy's
@@ -33,6 +38,7 @@ from std_msgs.msg import Bool, Empty
 from std_srvs.srv import SetBool
 
 from baxter_mujoco import scenes
+from baxter_mujoco.datagen import frozen
 from baxter_mujoco.datagen.generate import TASKS, Scene, conditions, park
 from baxter_mujoco.datagen.motion import HOME_TIME, wait_for_subscriber
 from baxter_mujoco.datagen.outcome import Attempt
@@ -165,7 +171,20 @@ class Evaluator:
             row['park_failed'] = park_failed
         return {**row, 'layout': [round(float(v), 4) for v in layout], 'bag': str(bag) if bag else None}
 
-    def run(self, seeds, out, timeout=TIMEOUT, randomize_lighting=True, bags=None, bag_images=False, ready=900.0):
+    def run(
+        self,
+        seeds,
+        out,
+        timeout=TIMEOUT,
+        randomize_lighting=True,
+        bags=None,
+        bag_images=False,
+        ready=900.0,
+        given=None,
+        set_name=None,
+    ):
+        """`given`: {seed: (layout, lighting)} from a frozen set (`set_name`, recorded in every row), in
+        place of the generator's draws."""
         out = Path(out)
         done = set()
         if out.exists():
@@ -178,9 +197,13 @@ class Evaluator:
         topics = [t.format(arm=self.arm) for t in BAG_TOPICS + (BAG_IMAGES if bag_images else ())]
         out.parent.mkdir(parents=True, exist_ok=True)
         for seed in todo:
-            layout, lighting = next(conditions(self.task, seed, randomize_lighting))
+            layout, lighting = (
+                given[seed] if given is not None else next(conditions(self.task, seed, randomize_lighting))
+            )
             bag = Path(bags) / f'seed_{seed:04d}' if bags else None
             row = self.attempt(seed, layout, lighting, timeout, bag, topics)
+            if set_name is not None:
+                row['set'] = set_name
             with out.open('a') as f:
                 f.write(json.dumps(row) + '\n')
             print(
@@ -191,10 +214,36 @@ class Evaluator:
         self.go_home()
 
 
+def plan_attempts(task_name, seeds, region=None, conditions_file=None):
+    """(task, seeds, given, set_name) for a run: the seeds' own draws (in `region`, if given), or a frozen
+    set's attempts, `seeds` (default: all of them, in the file's order) picked from it."""
+    if conditions_file is None:
+        if seeds is None:
+            raise ValueError('--seeds is required without --conditions')
+        return type(TASKS[task_name])(region), seeds, None, None
+    meta, rows = frozen.load(conditions_file)
+    if meta is not None:
+        if meta.get('task') != task_name:
+            raise ValueError(f'{conditions_file} is a {meta.get("task")!r} set, not {task_name!r}')
+        if region is not None and meta.get('region') != region:
+            raise ValueError(f'{conditions_file} holds region {meta.get("region")!r}, not {region!r}')
+        region = meta.get('region')
+    given = {row['seed']: (row['layout'], row['lighting']) for row in rows}
+    seeds = [row['seed'] for row in rows] if seeds is None else seeds
+    missing = [s for s in seeds if s not in given]
+    if missing:
+        raise ValueError(f'seeds {missing[:5]}{"..." if len(missing) > 5 else ""} are not in {conditions_file}')
+    return type(TASKS[task_name])(region), seeds, given, Path(conditions_file).name
+
+
 def main():
     parser = argparse.ArgumentParser(description='Run a policy closed loop on seeded layouts and score it')
     parser.add_argument('--task', choices=sorted(TASKS), required=True)
-    parser.add_argument('--seeds', type=seed_list, required=True, help='e.g. 1000-1049 or 500,503,510-519')
+    parser.add_argument(
+        '--seeds', type=seed_list, help='e.g. 1000-1049 or 500,503,510-519 (with --conditions: which of its seeds)'
+    )
+    parser.add_argument('--region', choices=sorted(scenes.REGIONS), help="the seeds' objects in this part of the table")
+    parser.add_argument('--conditions', help="a frozen set (frozen.py): its recorded attempts, not the seeds' draws")
     parser.add_argument('--out', required=True, help='JSON lines, one per attempt (appended)')
     parser.add_argument('--arm', default='left')
     parser.add_argument('--timeout', type=float, default=TIMEOUT, help='s per attempt')
@@ -206,11 +255,25 @@ def main():
     )
     parser.add_argument('--cup-color', choices=sorted(scenes.CUP_COLORS), default='blue')
     args, ros_args = parser.parse_known_args()
+    try:
+        task, seeds, given, set_name = plan_attempts(args.task, args.seeds, args.region, args.conditions)
+    except ValueError as e:
+        parser.error(str(e))
+    if given is not None and args.lab_lighting:
+        parser.error('--lab-lighting with --conditions: the frozen set fixes the lighting')
     rclpy.init(args=['evaluate', *ros_args])
     node = rclpy.create_node('evaluate')
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
-    Evaluator(node, TASKS[args.task], args.arm, cup_color=args.cup_color).run(
-        args.seeds, args.out, args.timeout, not args.lab_lighting, args.bags, args.bag_images, args.ready_timeout
+    Evaluator(node, task, args.arm, cup_color=args.cup_color).run(
+        seeds,
+        args.out,
+        args.timeout,
+        not args.lab_lighting,
+        args.bags,
+        args.bag_images,
+        args.ready_timeout,
+        given,
+        set_name,
     )
     rclpy.shutdown()
 
