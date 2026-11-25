@@ -205,11 +205,16 @@ def main():
         '--lab-lighting', action='store_true', help="the lab's lighting in every attempt, not the seed's"
     )
     parser.add_argument('--cup-color', choices=sorted(scenes.CUP_COLORS), default='blue')
+    parser.add_argument(
+        '--region',
+        choices=sorted(scenes.REGIONS),
+        help="place both objects in this part of the table, as the generator's --region (default: anywhere)",
+    )
     args, ros_args = parser.parse_known_args()
     rclpy.init(args=['evaluate', *ros_args])
     node = rclpy.create_node('evaluate')
     threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
-    Evaluator(node, TASKS[args.task], args.arm, cup_color=args.cup_color).run(
+    Evaluator(node, type(TASKS[args.task])(args.region), args.arm, cup_color=args.cup_color).run(
         args.seeds, args.out, args.timeout, not args.lab_lighting, args.bags, args.bag_images, args.ready_timeout
     )
     rclpy.shutdown()
