@@ -1,10 +1,12 @@
 #!/bin/bash
 # Run sim_fleet.sh on a server: many simulated robots at once on a machine with more cores and GPUs.
-# Usage: scripts/sim_server.sh sync | run NAME EPISODES [sim_fleet.sh options] | status NAME | fetch NAME
+# Usage: scripts/sim_server.sh sync | run NAME EPISODES [sim_fleet.sh options] | eval NAME [sim_eval_hub.sh args]
+#        | status NAME | fetch NAME
 #   sync    copy this checkout's code (and RethoughtAI's) to the server and build the workspace there
 #   run     start sim_fleet.sh there in tmux (session fleet_NAME); it records, exports, pushes, renders
-#   status  the run's progress
-#   fetch   copy the run's fleet video and logs back to DATA_DIR/fleet/NAME
+#   eval    start sim_eval_hub.sh there in tmux (session eval_NAME): scores Hub models as they are pushed
+#   status  the run's progress (a run's or an eval's)
+#   fetch   copy the run's fleet video and logs (an eval's results) back to DATA_DIR/fleet/NAME
 # The server is set in scripts/server.conf (not tracked: it names a machine), written on first use:
 #   SERVER=user@host    ssh destination
 #   SERVER_DIR=...      the directory holding baxter_sdk and rethought_ai there
@@ -53,14 +55,23 @@ case "$1" in
             > ${SERVER_DATA}/fleet/${NAME}/fleet_run.log 2>&1'"
         echo "started fleet_${NAME} on ${SERVER}; scripts/sim_server.sh status ${NAME}"
         ;;
+    eval)
+        NAME="$2"
+        shift 2
+        on_server "mkdir -p ${SERVER_DATA}/fleet/${NAME} && tmux new-session -d -s eval_${NAME} \
+            'PATH=\$HOME/.local/bin:\$PATH bash ${SERVER_DIR}/baxter_sdk/scripts/sim_eval_hub.sh ${SERVER_DATA}/fleet/${NAME} $* \
+            > ${SERVER_DATA}/fleet/${NAME}/fleet_run.log 2>&1'"
+        echo "started eval_${NAME} on ${SERVER}; scripts/sim_server.sh status ${NAME}"
+        ;;
     status)
-        on_server "tail -n 15 ${SERVER_DATA}/fleet/$2/fleet_run.log; tail -qn 1 ${SERVER_DATA}/fleet/$2/robot_*/generate.log 2>/dev/null"
+        on_server "tail -n 15 ${SERVER_DATA}/fleet/$2/fleet_run.log; tail -qn 1 ${SERVER_DATA}/fleet/$2/robot_*/generate.log 2>/dev/null || true"
         ;;
     fetch)
         mkdir -p "${FP_DIR}/data/fleet/$2"
-        rsync -r --include '*.mp4' --include '*.log' --include 'robot_*/' --exclude '*' \
+        rsync -r --exclude 'models/' --exclude 'logs/' --include '*.mp4' --include '*.log' --include '*.jsonl' \
+            --include '*.txt' --include '*/' --exclude '*' \
             "${SERVER}:${SERVER_DATA}/fleet/$2/" "${FP_DIR}/data/fleet/$2/"
         echo "${FP_DIR}/data/fleet/$2"
         ;;
-    *) echo "unknown command $1 (sync, run, status, fetch)" >&2; exit 1 ;;
+    *) echo "unknown command $1 (sync, run, eval, status, fetch)" >&2; exit 1 ;;
 esac
