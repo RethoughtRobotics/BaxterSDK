@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Inside the sim image (docker/sim/eval.sh starts it): build what this checkout is missing, start the
 # headless stack as scripts/run_sim_teleop.sh --cup --cameras --left --policy-target does, run one
-# closed-loop evaluation or record scripted demonstrations, and stop.
+# closed-loop evaluation, record scripted demonstrations or collect corrections, and stop.
 #   stack.sh MODEL [evaluator args...]     e.g. stack.sh /path/ckpt --cup-color red --seeds 1000-1004 --out x.jsonl
 #   stack.sh --datagen NAME EPISODES SEED OUT [generator args...]   e.g. ... --region id
+#   stack.sh --correct MODEL NAME OUT [corrector args...]   the policy runs, the expert takes over (datagen.correct)
 #   stack.sh --finish NAME SESSION OUT PUSH [fleet logs...]   export SESSION as NAME, push if PUSH, render the logs
+# --correct records session NAME as --datagen does. --finish with CORRECTIONS=1 exports a session of
+# correction rollouts as the robot's are: adapt corrections --whole, then adapt lerobot --intervention.
 # ADAPTER (a nudge adapter directory) runs the policy with it at alpha 1. --datagen records session NAME
 # under OUT/sessions (the RethoughtAI recorder, as on the robot) and logs the sim state to OUT/fleet.npz
 # (baxter_mujoco.fleet).
@@ -33,7 +36,13 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-43}"
 if [[ "$MODEL" == --finish ]]; then  # no sim: the export (it reads the bags through ROS), push and fleet video
     NAME="$1" SESSION="$2" OUT="$3" PUSH="$4"
     shift 4
-    (cd "$RAI" && .venv/bin/adapt lerobot "$SESSION" --repo-id "andnetdeboer/${NAME}" \
+    FLAGS=()
+    if [[ "${CORRECTIONS:-}" == 1 ]]; then
+        mapfile -t bags < <(find "$SESSION" -mindepth 1 -maxdepth 1 -name 'episode_*' | sort -V)
+        (cd "$RAI" && .venv/bin/adapt corrections "${bags[@]}" --whole --out "${OUT}/corrections/${NAME}")
+        SESSION="${OUT}/corrections/${NAME}" FLAGS=(--intervention)
+    fi
+    (cd "$RAI" && .venv/bin/adapt lerobot "$SESSION" --repo-id "andnetdeboer/${NAME}" "${FLAGS[@]}" \
         --task 'Pick up the blue cup and place it in the red container' --labels measured --lead 0 --output "${OUT}/dataset")
     [[ "$PUSH" != 1 ]] || (cd "$RAI" && .venv/bin/adapt push "${OUT}/dataset" --repo-id "andnetdeboer/${NAME}" --public)
     cd "${WS}/src/baxter_mujoco"
@@ -107,8 +116,36 @@ if [[ "$MODEL" == --datagen ]]; then
     done
     exit 0
 fi
+stop_recording() {  # the recorder takes a first Ctrl+C as the end of an episode, another as the session's
+    for p in "$@"; do
+        for _ in $(seq 30); do
+            kill -0 "$p" 2>/dev/null || break
+            kill -INT -- "-${p}" 2>/dev/null || true
+            sleep 2
+        done
+    done
+}
+CORRECT=""
+if [[ "$MODEL" == --correct ]]; then
+    MODEL="$1" NAME="$2" OUT="$3" CORRECT=1
+    shift 3
+    mkdir -p "${OUT}/sessions"
+    start recorder bash -c "cd '${RAI}' && source .venv/bin/activate && exec record record baxter.yaml \
+        --session '${NAME}' --no-viz --exclude right --output '${OUT}/sessions'"
+    recorder="${pids[-1]}"
+    cd "${WS}/src/baxter_mujoco"
+    start fleet uv run --group ros python -m baxter_mujoco.fleet log "${OUT}/fleet.npz"
+    fleet="${pids[-1]}"
+fi
 # shellcheck disable=SC2016  # the outer double quotes expand ${RAI} and ${MODEL}; the inner single quotes keep paths whole
 start policy bash -c "cd '${RAI}' && source launch/env.sh && exec ros2 launch launch/policy.launch.py \
     model:='${MODEL}' config:=configs/baxter.yaml device:=cuda${ADAPTER:+ adapter:='${ADAPTER}' alpha:=1.0}"
 cd "${WS}/src/baxter_mujoco"
+if [[ -n "$CORRECT" ]]; then
+    # its saved episodes count (sim_correct_fleet.sh checks them), not an abort at interpreter shutdown
+    uv run --group ros python -m baxter_mujoco.datagen.correct --task cup "$@" || echo "corrector exited with $?"
+    sleep 3
+    stop_recording "$recorder" "$fleet"
+    exit 0
+fi
 uv run --group ros python -m baxter_mujoco.datagen.evaluate --task cup "$@"
