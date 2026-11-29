@@ -113,7 +113,8 @@ class Evaluator:
         poses = self.scene.poses()
         return [p.x, p.y, p.z], grip, *poses['cup'], *poses['container']
 
-    def attempt(self, seed, layout, lighting, timeout, bag=None, bag_topics=()):
+    def prepare(self, seed, layout, lighting):
+        """Released, home, the other arms parked, the layout placed; returns the arms that did not park."""
         if self.engaged:
             self.set_engaged(False)
         self.go_home()
@@ -134,6 +135,10 @@ class Evaluator:
                     print(f'seed {seed}: {e2}, attempting anyway', flush=True)
                     park_failed.append(arm)
         self.scene.set(layout, lighting)
+        return park_failed
+
+    def attempt(self, seed, layout, lighting, timeout, bag=None, bag_topics=()):
+        park_failed = self.prepare(seed, layout, lighting)
         recorder = None
         if bag:
             recorder = subprocess.Popen(
