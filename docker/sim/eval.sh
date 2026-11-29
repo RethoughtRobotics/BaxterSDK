@@ -26,6 +26,6 @@ HF="$(realpath -m "${HF_HOME:-$HOME/.cache/huggingface}")"
 # user on the host, so no --user (any other user in the container cannot read the home directory).
 exec docker run --rm --name "$NAME" --runtime nvidia --gpus "device=${GPU}" \
     -e HOME="$HOME" -v "$HOME:$HOME" -w "$WS" -e HF_HOME="$HF" -v "$HF:$HF" \
-    ${MOUNT:+-v "$MOUNT:$MOUNT"} -e UV_NO_SYNC=1 ${CORRECTIONS:+-e CORRECTIONS="$CORRECTIONS"} \
+    ${MOUNT:+-v "$MOUNT:$MOUNT"} -e UV_NO_SYNC=1 ${CORRECTIONS:+-e CORRECTIONS="$CORRECTIONS"} ${EXPORT_ARGS:+-e EXPORT_ARGS} \
     -e LOG_DIR="${LOG_DIR:-$HOME/.cache/baxter_sim/${NAME}}" \
     "$IMAGE" "${WS}/docker/sim/stack.sh" "$@"

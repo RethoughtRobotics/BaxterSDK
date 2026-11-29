@@ -7,7 +7,8 @@
 #   stack.sh --correct MODEL NAME OUT [corrector args...]   the policy runs, the expert takes over (datagen.correct)
 #   stack.sh --finish NAME SESSION OUT PUSH [fleet logs...]   export SESSION as NAME, push if PUSH, render the logs
 # --correct records session NAME as --datagen does. --finish with CORRECTIONS=1 exports a session of
-# correction rollouts as the robot's are: adapt corrections --whole, then adapt lerobot --intervention.
+# correction rollouts as the robot's are: adapt corrections --whole, then adapt lerobot --intervention;
+# EXPORT_ARGS adds adapt lerobot flags (--speed-to 89: a warped export).
 # ADAPTER (a nudge adapter directory) runs the policy with it at alpha 1. --datagen records session NAME
 # under OUT/sessions (the RethoughtAI recorder, as on the robot) and logs the sim state to OUT/fleet.npz
 # (baxter_mujoco.fleet).
@@ -42,6 +43,8 @@ if [[ "$MODEL" == --finish ]]; then  # no sim: the export (it reads the bags thr
         (cd "$RAI" && .venv/bin/adapt corrections "${bags[@]}" --whole --out "${OUT}/corrections/${NAME}")
         SESSION="${OUT}/corrections/${NAME}" FLAGS=(--intervention)
     fi
+    read -ra extra <<< "${EXPORT_ARGS:-}"  # more adapt lerobot flags, e.g. --speed-to 89 for a warped export
+    FLAGS+=("${extra[@]}")
     (cd "$RAI" && .venv/bin/adapt lerobot "$SESSION" --repo-id "andnetdeboer/${NAME}" "${FLAGS[@]}" \
         --task 'Pick up the blue cup and place it in the red container' --labels measured --lead 0 --output "${OUT}/dataset")
     [[ "$PUSH" != 1 ]] || (cd "$RAI" && .venv/bin/adapt push "${OUT}/dataset" --repo-id "andnetdeboer/${NAME}" --public)
