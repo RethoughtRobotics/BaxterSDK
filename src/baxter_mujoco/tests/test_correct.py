@@ -6,7 +6,7 @@ from test_outcome import BOX, CUP, GRASP, HOME, IDENTITY, LAYOUT, RATE, UP, gras
 from baxter_mujoco import scenes
 from baxter_mujoco.datagen.correct import MISS, TAKEOVER_STALL, trigger
 from baxter_mujoco.datagen.cup import CupTask
-from baxter_mujoco.datagen.outcome import Attempt
+from baxter_mujoco.datagen.outcome import STALL, Attempt
 
 
 def first_trigger(keys, timeout=40.0):
@@ -59,3 +59,10 @@ def test_the_policys_time_runs_out():
     # always moving, never closing: only the timeout ends it
     keys = [(3.0, HOME + [0.1, 0, 0], 100.0, False), (3.0, HOME, 100.0, False)] * 3
     assert first_trigger(keys, timeout=10.0)[0] == 'timeout'
+
+
+def test_an_arm_still_since_engage_gets_the_evaluators_stall_first():
+    # the policy's first chunk is slow to come: no takeover at TAKEOVER_STALL, only at STALL
+    reason, t = first_trigger([(8.0, HOME, 100.0, False)])
+    assert reason == 'stalled'
+    assert abs(t - STALL) < 0.1

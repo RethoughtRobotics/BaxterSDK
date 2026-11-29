@@ -6,10 +6,14 @@ adapt corrections SESSION --whole, adapt lerobot --intervention (the per-frame i
 train.py --corrections_skip_before. Needs what evaluate.py needs plus the RethoughtAI recorder, as
 generate.py does:
 
-    scripts/run_sim_teleop.sh --cup --cameras --left --policy     # sim, cameras, RViz, teleop
-    scripts/run_inference --NAME STEP                             # RethoughtAI: not started
+    docker/sim/stack.sh --correct MODEL NAME OUT ...   # the teleop on TOPIC_PREFIX, recorder, policy
     uv run --group ros python -m baxter_mujoco.datagen.correct --task cup --region ood \\
         --seeds 3000-3999 --corrections 20 --out corrections.jsonl
+
+The teleop follows TOPIC_PREFIX's target and trigger, not the policy runtime's: this forwards the
+runtime's while the policy drives and stops at a takeover, from which the expert publishes there (a
+released runtime keeps re-sending its last target and an open gripper, which would fight the expert). On
+the robot the teleop's takeover does the same: it stops following the policy while the person drives.
 
 Each attempt is one recording from home to home. The policy drives until it succeeds or the first
 takeover trigger (`trigger`): no progress for TAKEOVER_STALL s, the gripper closed MISS s without
@@ -32,7 +36,8 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
-from std_msgs.msg import Bool
+from geometry_msgs.msg import PoseStamped
+from std_msgs.msg import Bool, Float32
 
 from baxter_mujoco import scenes
 from baxter_mujoco.datagen.evaluate import SAMPLE, TIMEOUT, Evaluator, seed_list
@@ -40,18 +45,27 @@ from baxter_mujoco.datagen.expert import STRETCH
 from baxter_mujoco.datagen.generate import TASKS, conditions
 from baxter_mujoco.datagen.motion import PolicyArm
 from baxter_mujoco.datagen.navigator import Navigator
-from baxter_mujoco.datagen.outcome import CLOSED, Attempt
+from baxter_mujoco.datagen.outcome import CLOSED, STALL, STILL, Attempt
 
 TAKEOVER_STALL = 2.0  # s without progress: a person steps in sooner than the evaluator's STALL gives up
 MISS = 2.5  # s closed without the cup held: the expert's grasp (a 1.16 s close hold, then a slow lift) takes about 1.2
 FLAG_RATE = 20.0  # Hz, /teleop/{arm}/takeover, as the teleop publishes it every cycle
+# s from the policy's last target to the expert's first: the teleop reads a target unchanged for 0.2 s as
+# released and starts the next stream on the current TCP; sooner, the expert's targets would be mapped from
+# the policy's anchor, off by the arm's lag behind the policy's last target
+HANDOVER = 0.5
+TOPIC_PREFIX = '/correct'  # the teleop's --vr-topic TOPIC_PREFIX/{arm}/target (stack.sh --correct)
 
 
 def trigger(score, elapsed, timeout):
-    """Why the expert takes over now, or None: `score` the attempt so far, `elapsed` s since engage."""
-    if score.stalled(TAKEOVER_STALL):
-        return 'stalled'
+    """Why the expert takes over now, or None: `score` the attempt so far, `elapsed` s since engage. A
+    stall counts once the arm has moved (the policy's first chunk takes a moment), or after the
+    evaluator's STALL."""
     t = np.array(score.t)
+    moved = len(t) and np.max(np.linalg.norm(np.array(score.tcp) - score.tcp[0], axis=1)) > STILL
+    if score.stalled(TAKEOVER_STALL) and (moved or score.stalled(STALL)):
+        return 'stalled'
+
     if len(t) and t[-1] - t[0] >= MISS:
         window = t >= t[-1] - MISS
         if np.all(np.array(score.grip)[window] < CLOSED) and not np.any(np.array(score.held)[window]):
@@ -67,10 +81,19 @@ def trigger(score, elapsed, timeout):
 class Corrector(Evaluator):
     def __init__(self, node, task, arm='left', home_topic='/vive/right/b_button', cup_color='blue'):
         super().__init__(node, task, arm, home_topic, cup_color)
-        self.expert, self.navigator = PolicyArm(node, arm, home_topic), Navigator(node)
-        self.taking = False
-        self._flag = node.create_publisher(Bool, f'/teleop/{arm}/takeover', 10)
-        threading.Thread(target=self._stream_flag, daemon=True).start()
+        self.expert, self.navigator = PolicyArm(node, arm, home_topic, TOPIC_PREFIX), Navigator(node)
+        self.taking, self._heard = False, 0
+        # the runtime's target and trigger on to the teleop, but not while the expert drives
+        for kind, msg in (('target', PoseStamped), ('trigger', Float32)):
+            out = node.create_publisher(msg, f'{TOPIC_PREFIX}/{arm}/{kind}', 10)
+            node.create_subscription(msg, f'/policy/{arm}/{kind}', lambda m, out=out: self._forward(out, m), 10)
+        topic = f'/teleop/{arm}/takeover'
+        self._flag = node.create_publisher(Bool, topic, 10)
+        node.create_subscription(Bool, topic, lambda m: setattr(self, '_heard', self._heard + 1), 10)
+
+    def _forward(self, out, msg):
+        if not self.taking:
+            out.publish(msg)
 
     def _stream_flag(self):
         while True:
@@ -78,21 +101,36 @@ class Corrector(Evaluator):
             time.sleep(1 / FLAG_RATE)
 
     def require_policy(self, timeout):
+        """As the evaluator's, and the takeover flag recorded and ours alone: the teleop has a publisher
+        on it in every mode but sends on it only in takeover mode, so it is checked by what arrives."""
         super().require_policy(timeout)
         time.sleep(2.0)  # discovery
-        if self._flag.get_subscription_count() == 0:
+        if self._flag.get_subscription_count() < 2:  # the recorder's and our own check's
             raise RuntimeError(f'nothing records {self._flag.topic_name}: is the recorder up?')
-        if self.node.count_publishers(self._flag.topic_name) > 1:
-            raise RuntimeError(f'another node publishes {self._flag.topic_name}: is the teleop in takeover mode?')
+        if self._heard:
+            raise RuntimeError(f'another node sends on {self._flag.topic_name}: is the teleop in takeover mode?')
+        threading.Thread(target=self._stream_flag, daemon=True).start()
 
     def take_over(self, home, layout):
-        """The expert from the state now to the end of the task; its duration in s, or None (no plan)."""
+        """The expert from the state now to the end of the task: (its duration in s, the scored outcome of
+        its part), or (None, None) where it has no plan."""
+        self.taking = True  # the runtime's targets no longer reach the teleop
+        time.sleep(HANDOVER)
         tcp = self.expert.tcp()
         replan = self.task.replan(tcp, 1.0 - self.grip.position / 100.0, self.scene.poses(), home, layout)
         if replan is None:
-            return None
+            self.taking = False
+            return None, None
+        score, done = Attempt(self.task, layout), threading.Event()
         start = time.monotonic()
-        self.taking = True
+
+        def watch():  # the expert's part scored as an attempt, to tell its failures from the policy's
+            while not done.is_set():
+                score.add(time.monotonic() - start, *self.sample())
+                time.sleep(max(0.0, start + len(score.t) / SAMPLE - time.monotonic()))
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
         try:
             self.expert.grip = replan.grip
             # engage on the current pose (the target maps 1:1 onto the TCP), then finish a close or open
@@ -100,7 +138,9 @@ class Corrector(Evaluator):
             self.expert.follow(replan.waypoints, tcp)
         finally:
             self.taking = False
-        return time.monotonic() - start
+            done.set()
+            watcher.join()
+        return time.monotonic() - start, score.outcome()
 
     def correct(self, seed, layout, lighting, timeout):
         park_failed = self.prepare(seed, layout, lighting)
@@ -114,8 +154,10 @@ class Corrector(Evaluator):
                 break
             time.sleep(max(0.0, start + len(score.t) / SAMPLE - time.monotonic()))
         policy_s = time.monotonic() - start
+        # the policy stays engaged through the takeover, as on the robot (its targets just stop reaching
+        # the teleop): adapt corrections --whole keeps a rollout, engage to release, holding a correction
+        takeover_s, expert = self.take_over(home, layout) if reason else (None, None)
         self.set_engaged(False)
-        takeover_s = self.take_over(home, layout) if reason else None
         self.navigator.press('record')
         time.sleep(0.5)
         success = self.task.success(layout, self.scene.objects())
@@ -127,6 +169,7 @@ class Corrector(Evaluator):
             'policy': score.outcome(stalled=reason == 'stalled'),
             'policy_s': round(policy_s, 2),
             'takeover_s': None if takeover_s is None else round(takeover_s, 2),
+            'expert': expert,
             'no_plan': bool(reason) and takeover_s is None,
         }
         if park_failed:

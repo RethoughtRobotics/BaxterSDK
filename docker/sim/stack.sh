@@ -87,8 +87,11 @@ wait_for_topic() {
 start sim "${SIM_DIR}/launch_sim.sh" --ros --scene cup --no-viewer --cameras
 wait_for_topic /robot/joint_states 120
 ros2 run baxter_tools tuck_arms -u > "${LOG}/tuck.log" 2>&1
+# --correct: the teleop follows what datagen.correct forwards (the runtime's targets, or the expert's)
+TARGETS=/policy
+[[ "$MODEL" == --correct ]] && TARGETS=/correct
 start teleop "${WS}/.venv-ros/bin/python" -m baxter_teleop --input vr --arm left \
-    --vr-config vr_axes_policy.yaml --vr-topic /policy/left/target --vr-trigger-topic /policy/left/trigger
+    --vr-config vr_axes_policy.yaml --vr-topic "${TARGETS}/left/target" --vr-trigger-topic "${TARGETS}/left/trigger"
 if [[ "$MODEL" == --datagen ]]; then
     NAME="$1" EPISODES="$2" SEED="$3" OUT="$4"
     shift 4
