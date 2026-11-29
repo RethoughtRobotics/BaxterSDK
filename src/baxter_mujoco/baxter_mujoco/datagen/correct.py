@@ -57,13 +57,17 @@ HANDOVER = 0.5
 TOPIC_PREFIX = '/correct'  # the teleop's --vr-topic TOPIC_PREFIX/{arm}/target (stack.sh --correct)
 
 
+def moved(score):
+    """Whether the TCP has left where the attempt started by more than STILL."""
+    return bool(len(score.t)) and bool(np.max(np.linalg.norm(np.array(score.tcp) - score.tcp[0], axis=1)) > STILL)
+
+
 def trigger(score, elapsed, timeout):
     """Why the expert takes over now, or None: `score` the attempt so far, `elapsed` s since engage. A
     stall counts once the arm has moved (the policy's first chunk takes a moment), or after the
     evaluator's STALL."""
     t = np.array(score.t)
-    moved = len(t) and np.max(np.linalg.norm(np.array(score.tcp) - score.tcp[0], axis=1)) > STILL
-    if score.stalled(TAKEOVER_STALL) and (moved or score.stalled(STALL)):
+    if score.stalled(TAKEOVER_STALL) and (moved(score) or score.stalled(STALL)):
         return 'stalled'
 
     if len(t) and t[-1] - t[0] >= MISS:
@@ -168,6 +172,9 @@ class Corrector(Evaluator):
             'trigger': reason,
             'policy': score.outcome(stalled=reason == 'stalled'),
             'policy_s': round(policy_s, 2),
+            # a policy that never left home before its takeover is no policy failure to correct, but
+            # often a starved one (inference slower than its chunks): sim_correct_fleet.sh counts these
+            'moved': moved(score),
             'takeover_s': None if takeover_s is None else round(takeover_s, 2),
             'expert': expert,
             'no_plan': bool(reason) and takeover_s is None,

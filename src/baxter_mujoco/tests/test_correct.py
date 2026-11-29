@@ -4,7 +4,7 @@ import numpy as np
 from test_outcome import BOX, CUP, GRASP, HOME, IDENTITY, LAYOUT, RATE, UP, grasp_and_lift
 
 from baxter_mujoco import scenes
-from baxter_mujoco.datagen.correct import MISS, TAKEOVER_STALL, trigger
+from baxter_mujoco.datagen.correct import MISS, TAKEOVER_STALL, moved, trigger
 from baxter_mujoco.datagen.cup import CupTask
 from baxter_mujoco.datagen.outcome import STALL, Attempt
 
@@ -66,3 +66,12 @@ def test_an_arm_still_since_engage_gets_the_evaluators_stall_first():
     reason, t = first_trigger([(8.0, HOME, 100.0, False)])
     assert reason == 'stalled'
     assert abs(t - STALL) < 0.1
+
+
+def test_moved_is_false_until_the_tcp_leaves_its_start():
+    attempt = Attempt(CupTask(), LAYOUT)
+    for k in range(10):
+        attempt.add(k / RATE, HOME + [0.001 * k, 0, 0], 100.0, CUP, IDENTITY, BOX, IDENTITY)
+    assert not moved(attempt)
+    attempt.add(1.0, HOME + [0.05, 0, 0], 100.0, CUP, IDENTITY, BOX, IDENTITY)
+    assert moved(attempt)

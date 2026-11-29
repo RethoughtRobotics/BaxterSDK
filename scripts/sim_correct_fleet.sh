@@ -71,8 +71,13 @@ print(f"{len(rows)} attempts: {sum(r['trigger'] is None for r in rows)} policy s
       f"expert {sum(r['takeover_s'] for r in saved):.0f} s, policy {sum(r['policy_s'] for r in saved):.0f} s in the saved")
 for k in sorted({r['trigger'] for r in took}):
     print(f"  {k}: {sum(r['trigger'] == k for r in took)}")
+still = sum(not r.get('moved', True) for r in saved)
+print(f"  policy never left home: {still} of {len(saved)} saved")
 if len(saved) < int(sys.argv[2]):
     sys.exit(f'expected {sys.argv[2]} saved corrections, got {len(saved)}; not exporting')
+if 2 * still > len(saved):
+    sys.exit('most takeovers came before the policy moved: likely starved (inference slower than its '
+             'chunks; see policy.log p50), so fewer --robots; not exporting')
 PY
 
 # One session of every sim's episodes, renumbered in sim order
