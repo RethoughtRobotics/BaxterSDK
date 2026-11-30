@@ -33,11 +33,14 @@ summary() {
 import json, sys
 from pathlib import Path
 out = Path(sys.argv[1])
-print(f'{"model":72s} {"region":6s} success')
+print(f'{"model":72s} {"region":6s} success  p50 ms')
 for f in sorted(out.glob('*/*/eval.jsonl')):
     rows = [json.loads(line) for line in open(f) if line.strip()]
     ok = sum(bool(r['success']) for r in rows)
-    print(f'{f.parent.parent.name:72s} {f.parent.name:6s} {ok}/{len(rows)}')
+    lat = json.loads((f.parent / 'latency.json').read_text()) if (f.parent / 'latency.json').exists() else {}
+    p50 = '' if lat.get('p50_median_ms') is None else f"{lat['p50_median_ms']:.0f}"
+    print(f'{f.parent.parent.name:72s} {f.parent.name:6s} {f"{ok}/{len(rows)}":8s} {p50:>6s}'
+          + ('  STARVED' if lat.get('starved') else ''))
 PY
 }
 
