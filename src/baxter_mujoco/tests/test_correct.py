@@ -63,7 +63,7 @@ def test_the_policys_time_runs_out():
 
 def test_an_arm_still_since_engage_gets_the_evaluators_stall_first():
     # the policy's first chunk is slow to come: no takeover at TAKEOVER_STALL, only at STALL
-    reason, t = first_trigger([(8.0, HOME, 100.0, False)])
+    reason, t = first_trigger([(STALL + 3.0, HOME, 100.0, False)], timeout=STALL + 10.0)
     assert reason == 'stalled'
     assert abs(t - STALL) < 0.1
 

@@ -28,7 +28,7 @@ LIFT = 0.02  # m, the cup's base above where it stood
 OPEN = 50.0  # gripper opening (0 closed .. 100 open) above which it is open
 CLOSED = 30.0  # below which it has closed (on the cup's wall about 10)
 RELEASE = 0.5  # s after a lost hold within which the gripper opening makes it a release
-STALL = 5.0  # s without progress
+STALL = 10.0  # s without progress: long enough that a policy pausing to re-plan is not cut off
 STILL = 0.01  # m: TCP and cup moved less than this
 GRIP_STILL = 5.0  # gripper opening changed less than this
 REST = 0.5  # s the cup stays still in the container before it counts
@@ -101,11 +101,11 @@ class Attempt:
             and np.ptp(grip) < GRIP_STILL
         )
 
-    def done(self):
-        """'success', 'stalled' or None (go on)."""
+    def done(self, stall=STALL):
+        """'success', 'stalled' (nothing moved for `stall` s) or None (go on)."""
         if self.success_time is not None:
             return 'success'
-        return 'stalled' if self.stalled() else None
+        return 'stalled' if self.stalled(stall) else None
 
     def losses(self):
         """(time, 'release' or 'drop') of each hold lost."""
