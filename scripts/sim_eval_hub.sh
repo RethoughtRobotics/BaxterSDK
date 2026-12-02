@@ -12,7 +12,7 @@
 if [[ " $* " =~ \ (-h|--help)\  ]]; then sed -n '2,/^$/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0; fi
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY="$(realpath -m "${SCRIPT_DIR}/../../rethought_ai/.venv/bin/python")"  # has huggingface_hub
+PY="$(realpath -ms "${SCRIPT_DIR}/../../rethought_ai/.venv/bin/python")"  # has huggingface_hub; -s keeps the venv symlink, whose target is the system Python
 OUT="$(realpath -m "$1")"
 shift
 REGIONS=ood,id SEEDS=1000-1049 POLL=300 FLEET_ARGS=()
