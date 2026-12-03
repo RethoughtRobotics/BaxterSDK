@@ -87,12 +87,12 @@ class Attempt:
             return None
         return t[window[0] - 1]
 
-    def stalled(self):
-        """Nothing moved for the last STALL s: the TCP, the cup and the gripper."""
+    def stalled(self, seconds=STALL):
+        """Nothing moved for the last `seconds`: the TCP, the cup and the gripper."""
         t = np.array(self.t)
-        if not len(t) or t[-1] - t[0] < STALL:
+        if not len(t) or t[-1] - t[0] < seconds:
             return False
-        idx = np.flatnonzero(t >= t[-1] - STALL)
+        idx = np.flatnonzero(t >= t[-1] - seconds)
         idx = np.r_[idx[0] - 1, idx] if idx[0] > 0 else idx
         tcp, cup, grip = np.array(self.tcp)[idx], np.array(self.cup)[idx], np.array(self.grip)[idx]
         return bool(
@@ -101,11 +101,11 @@ class Attempt:
             and np.ptp(grip) < GRIP_STILL
         )
 
-    def done(self):
-        """'success', 'stalled' or None (go on)."""
+    def done(self, stall=STALL):
+        """'success', 'stalled' (nothing moved for `stall` s) or None (go on)."""
         if self.success_time is not None:
             return 'success'
-        return 'stalled' if self.stalled() else None
+        return 'stalled' if self.stalled(stall) else None
 
     def losses(self):
         """(time, 'release' or 'drop') of each hold lost."""

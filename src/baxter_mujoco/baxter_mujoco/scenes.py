@@ -18,6 +18,8 @@ from scipy.spatial.transform import Rotation
 LAB = tomllib.loads((Path(__file__).parent / 'lab.toml').read_text())
 TABLE_TOP = LAB['table']['top']  # m, base frame
 TABLE_CENTER, TABLE_HALF = LAB['table']['center'], LAB['table']['half']  # m, base frame
+THIRD_EYES = {name: cam for name, cam in LAB['third_eye'].items() if isinstance(cam, dict)}  # lab.toml [third_eye.*]
+THIRD_EYE = LAB['third_eye']['camera']  # the one the lab uses now
 CUP_RADIUS, CUP_HEIGHT, CUP_WALL = 0.03, 0.09, 0.004  # m
 CONTAINER_HALF, CONTAINER_HEIGHT, CONTAINER_WALL = 0.06, 0.05, 0.005  # m: 12 cm square inside
 # Where real cups were grasped (x 0.46 to 0.95, y -0.20 to 0.44) and released (x 0.42 to 0.94, y -0.28
@@ -28,6 +30,11 @@ REACH_X = 0.87  # m
 CUP_RANGE = ((0.46, REACH_X), (-0.20, 0.44))  # m, base frame
 CONTAINER_RANGE = ((0.42, REACH_X), (-0.28, 0.36))  # m, base frame
 MIN_SEPARATION = 0.18  # m between cup and container centres
+# Placement regions along x, split across the table (base frame): OOD is the third of the table nearest
+# the robot, ID the rest, out to the arm's reach. Both objects lie wholly inside the region named.
+TABLE_X = (TABLE_CENTER[0] - TABLE_HALF[0], TABLE_CENTER[0] + TABLE_HALF[0])  # m
+OOD_X = TABLE_X[0] + (TABLE_X[1] - TABLE_X[0]) / 3  # m, the ID/OOD line
+REGIONS = {'id': (OOD_X, REACH_X), 'ood': (TABLE_X[0], OOD_X)}  # m, x from .. to
 DEFAULT_CUP, DEFAULT_CONTAINER = (0.85, 0.17), (0.69, -0.12)  # m, base frame: the real medians
 BLUE, RED = '0.12 0.32 0.85 1', '0.85 0.12 0.10 1'
 # The cup's colours (/sim/cup_color): blue as demonstrated; the others are conditions the
@@ -131,9 +138,11 @@ def _camera(name, cam, pb, Rb):
         resolution=f'{w} {h}',
         sensorsize=_f([w * pixel, h * pixel]),
         focal=_f([fx * pixel, fy * pixel]),
-        # MuJoCo's principal point is an offset from the image centre, y up; camera_info's is from
-        # the top-left corner, y down
-        principal=_f([(cx - w / 2) * pixel, (h / 2 - cy) * pixel]),
+        # camera_info's principal point is from the top-left corner. MuJoCo's is an offset from the
+        # image centre that moves the image point it projects to left for +x and down for +y, so
+        # both differences are negated (checked: a sphere rendered at a base-frame point lands on
+        # its pinhole projection, tests/test_cameras.py)
+        principal=_f([(w / 2 - cx) * pixel, (cy - h / 2) * pixel]),
     )
 
 
@@ -224,9 +233,10 @@ def base_pose(env):
     return d.xpos[b].copy(), d.xmat[b].reshape(3, 3).copy()
 
 
-def build_cup_scene(env):
-    """Rebuild env's model as the lab (lab.toml: its table and third_eye camera) with the cup and the
-    container; the task's pot is moved out of reach. Returns env, reset onto the new model."""
+def build_cup_scene(env, third_eye=THIRD_EYE):
+    """Rebuild env's model as the lab (lab.toml: its table and the third_eye camera named, a key of
+    THIRD_EYES) with the cup and the container; the task's pot is moved out of reach. Returns env, reset
+    onto the new model."""
     pb, Rb = base_pose(env)
     root = ET.fromstring(env.sim.model.get_xml())
     world = root.find('worldbody')
@@ -242,7 +252,7 @@ def build_cup_scene(env):
             geom.set('rgba', '0 0 0 0')  # the legs are sized for the old table
     world.append(_cup('cup'))
     world.append(_container('container'))
-    world.append(_camera('third_eye', LAB['third_eye'], pb, Rb))
+    world.append(_camera('third_eye', THIRD_EYES[third_eye], pb, Rb))
     _floor(root, LAB['floor'])
     _lights(root, LAB['lighting'], pb, Rb)
     env.reset_from_xml_string(ET.tostring(root, encoding='unicode'))
@@ -277,12 +287,19 @@ def place(env, cup_xy, container_xy, cup_yaw=0.0, container_yaw=0.0):
     mujoco.mj_forward(m, d)
 
 
-def sample_layout(rng):
+def sample_layout(rng, region=None):
     """Cup and container positions (base frame) inside the real demonstrations' ranges, within the sim
-    arm's reach (REACH_X), apart."""
+    arm's reach (REACH_X), apart; with `region` (a key of REGIONS), both wholly inside its x range
+    instead of the demonstrations' x ranges."""
+    cup_x, box_x = CUP_RANGE[0], CONTAINER_RANGE[0]
+    if region is not None:
+        lo, hi = REGIONS[region]
+        cup_x = (lo + CUP_RADIUS, min(hi, REACH_X) - CUP_RADIUS)
+        rim = CONTAINER_HALF + CONTAINER_WALL
+        box_x = (lo + rim, min(hi, REACH_X) - rim)
     while True:
-        cup = [rng.uniform(*CUP_RANGE[0]), rng.uniform(*CUP_RANGE[1])]
-        box = [rng.uniform(*CONTAINER_RANGE[0]), rng.uniform(*CONTAINER_RANGE[1])]
+        cup = [rng.uniform(*cup_x), rng.uniform(*CUP_RANGE[1])]
+        box = [rng.uniform(*box_x), rng.uniform(*CONTAINER_RANGE[1])]
         if np.hypot(cup[0] - box[0], cup[1] - box[1]) >= MIN_SEPARATION:
             return np.array(cup), np.array(box), rng.uniform(-np.pi, np.pi)
 

@@ -48,7 +48,7 @@ class CupTask(Task):
     grip_closed = GRIP_CLOSED
 
     def sample(self, rng):
-        cup, box, yaw = scenes.sample_layout(rng)
+        cup, box, yaw = scenes.sample_layout(rng, self.region)
         return [*cup, *box, yaw]
 
     def plan(self, layout, home):

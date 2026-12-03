@@ -80,3 +80,6 @@ scripts/record_inpaint_lamb
 # Vendor installers and probe recordings are not source
 zed_sdk.run
 /*.npz
+
+# The data generation server (scripts/sim_server.sh): names a machine
+scripts/server.conf

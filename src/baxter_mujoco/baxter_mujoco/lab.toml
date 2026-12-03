@@ -1,18 +1,23 @@
-# The lab the cup scene reproduces: its table and its third_eye camera, in the robot base frame.
+# The lab the cup scene reproduces: its table and its third_eye cameras, in the robot base frame.
 # Another lab replaces this file with its own measurements; the robot itself (hand cameras, gripper)
 # is modelled in baxter_ros and does not change with the lab.
 
 [table]
-# The 56 BlueCupRedContainer_kin_pose demonstrations close the gripper at TCP (fingertip) z = -0.045 m
-# (median, std 0.01) with the fingertips just above the tabletop in the wrist camera.
+# Two folding tables side by side, their seam along x at y = 0: edges back-projected from a ZED 2i frame
+# (2026-11-18) onto the tabletop. The 56 BlueCupRedContainer_kin_pose demonstrations close the gripper at
+# TCP (fingertip) z = -0.045 m (median, std 0.01) with the fingertips just above the tabletop in the wrist
+# camera.
 top = -0.06  # m
-# Covers where the real cups were grasped (x 0.46 to 0.95, y -0.20 to 0.44) and released
-# (x 0.42 to 0.94, y -0.28 to 0.36): x 0.25 to 1.15, y -0.54 to 0.70.
-center = [0.70, 0.08]  # m, x y
-half = [0.45, 0.62, 0.025]  # m
+center = [0.69, 0.035]  # m, x y: x 0.36 to 1.03, y -0.78 to 0.85
+half = [0.335, 0.815, 0.025]  # m
 rgba = [0.93, 0.93, 0.93, 1.0]  # white
 
 [third_eye]
+# The camera the lab uses now; the other is kept for switching back (launch_sim.sh --third-eye NAME,
+# run_sim_teleop.sh --zed or --realsense, as run_teleop.sh on the robot).
+camera = 'zed2i'
+
+[third_eye.realsense]
 # The Intel RealSense D435i overhead (baxter_interface config/third_eye.yaml). Pose calibrated on the
 # 56 demonstrations: the left arm navigator's blue ring, detected in 841 still frames, bundle-adjusted
 # with its unknown point on left_upper_forearm through the recorded joint states (median reprojection
@@ -26,6 +31,20 @@ principal = [324.6, 252.9]  # px, cx cy from the top-left corner
 topic = '/cameras/third_eye/color/image_raw'
 frame_id = 'third_eye_color_optical_frame'
 encoding = 'rgb8'
+
+[third_eye.zed2i]
+# The Stereolabs ZED 2i above the far end of the table, looking back at the robot 67 deg below horizontal
+# (baxter_interface config/third_eye_zed.yaml: left colour, HD720 downscaled 2x). Pose: EasyHeC
+# (scripts/calibrate_camera.sh --camera zed2i) on 15 frames of 2026-11-18 and 11-19 bags, silhouette IoU
+# median 0.86, and 0.85 on another bag. Intrinsics: its camera_info (rectified, no distortion).
+pos = [0.9098, 0.0434, 0.6893]  # m
+quat = [0.7035, 0.1387, 0.1444, 0.6819]  # w x y z
+size = [640, 360]  # px
+focal = [268.342, 268.342]  # px, fx fy
+principal = [305.579, 176.004]  # px, cx cy from the top-left corner
+topic = '/cameras/third_eye/color/image_raw'
+frame_id = 'zed2i_left_camera_optical_frame'
+encoding = 'bgra8'
 
 [floor]
 # Cement: grey with a random speckle (MuJoCo builtin texture)

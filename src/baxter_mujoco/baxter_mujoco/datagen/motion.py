@@ -43,10 +43,11 @@ def move_duration(start, goal, slow=False):
 class PolicyArm:
     """One arm's policy interface: targets, trigger, home button, and its measured TCP."""
 
-    def __init__(self, node, arm='left', home_topic='/vive/right/b_button'):
+    def __init__(self, node, arm='left', home_topic='/vive/right/b_button', prefix='/policy'):
+        """`prefix` of the target and trigger topics the teleop follows (its --vr-topic)."""
         self.node, self.grip, self._sign = node, 0.0, 1.0
-        self._target = node.create_publisher(PoseStamped, f'/policy/{arm}/target', 10)
-        self._trigger = node.create_publisher(Float32, f'/policy/{arm}/trigger', 10)
+        self._target = node.create_publisher(PoseStamped, f'{prefix}/{arm}/target', 10)
+        self._trigger = node.create_publisher(Float32, f'{prefix}/{arm}/trigger', 10)
         self._home = node.create_publisher(Empty, home_topic, 10)
         self._tcp = None
         node.create_subscription(PoseStamped, f'/teleop/{arm}/tcp', lambda m: setattr(self, '_tcp', m), 10)

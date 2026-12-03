@@ -39,6 +39,9 @@ class Task:
     scene: str  # baxter_ros --scene
     parked: dict = {}  # {arm: joints (s0 .. w2)} for the arms the task does not use
 
+    def __init__(self, region=None):
+        self.region = region  # where sample() places the objects: a key of the scene's regions, or anywhere
+
     def sample(self, rng):
         """A random layout (a flat list of numbers, as /sim/layout takes)."""
         raise NotImplementedError
