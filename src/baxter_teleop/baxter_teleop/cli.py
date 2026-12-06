@@ -80,8 +80,9 @@ def parser():
     )
     p.add_argument(
         '--vr-b-button-topic',
+        nargs='+',
         default=None,
-        help='VR B button topic, sends the arm home (default: /vive/{arm}/b_button)',
+        help='VR B button topic(s), a press on any sends the arm home (default: /vive/{arm}/b_button)',
     )
     p.add_argument(
         '--steer',
