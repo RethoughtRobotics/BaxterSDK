@@ -31,7 +31,8 @@
 # (config/vr_axes_policy.yaml: no deadband or smoothing).
 # --swap sets swap_hands false: x/y of the axis maps negated, each arm driven by its own hand's
 # controller (default: facing Baxter, hands crossed).
-# --both runs one teleop per arm side by side, each reading its own keys and /vive/{hand}/ input.
+# --both runs one teleop per arm side by side, each reading its own keys and /vive/{hand}/ input,
+# except B: either controller's B sends both arms home.
 # Recording, VR or kinesthetic, is the same command (--session NAME): drive with the controllers, or
 # squeeze a cuff and guide the arm by hand, its dash/circle buttons closing/opening the gripper.
 # Episodes: Show starts/stops, OK saves, Back discards (left navigator), or both thumbsticks pushed
@@ -125,6 +126,9 @@ if [[ -n "$POLICY" && -n "$SWAP" ]]; then
     echo "ERROR: --swap with --policy would mirror the policy's targets (x/y negated)." >&2; exit 1
 fi
 ARGS=(--input vr "${ARGS[@]}")
+read -ra ARM_LIST <<< "${ARMS:-given}"  # "given": one teleop using the --arm from ARGS
+# Two arms: either controller's B homes both (each teleop listens to both B buttons).
+if (( ${#ARM_LIST[@]} == 2 )); then ARGS+=(--vr-b-button-topic /vive/left/b_button /vive/right/b_button); fi
 
 # Each pane sources env.sh. The python is spelled out instead of $PY: the terminal backend runs the
 # command through one more shell, which would expand $PY first, to nothing.
@@ -150,7 +154,6 @@ record_cmd() {
   && record record baxter.yaml${SESSION:+ --session '${SESSION}'}${OTHER_ARM:+ --exclude ${OTHER_ARM}}${NO_VIZ:+ --no-viz}; \
   echo; read -rp 'Recorder exited. Press Enter to close.'"
 }
-read -ra ARM_LIST <<< "${ARMS:-given}"  # "given": one teleop using the --arm from ARGS
 # One arm: the recorder skips the other side's topics (camera, teleop, gripper)
 OTHER_ARM=""
 if (( ${#ARM_LIST[@]} == 1 )); then

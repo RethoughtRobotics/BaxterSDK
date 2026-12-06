@@ -273,7 +273,8 @@ class Nudge:
 
 
 class VRController:
-    """The controller's analog trigger and B button (libsurvive_ros2 /vive/{hand}/trigger, b_button).
+    """The controller's analog trigger and B button (libsurvive_ros2 /vive/{hand}/trigger, b_button; one
+    topic or several).
 
     The trigger sets the gripper opening (released open, pulled closed): gripper_opening() gives it
     first-order filtered (smoothing, s), when it changed by min_step (%) at most every min_period
@@ -286,8 +287,11 @@ class VRController:
         self._filtered = self._filtered_at = self._sent = None  # opening filter state
         self._b_pressed = False
         node.create_subscription(Float32, trigger_topic, self._on_trigger, 10)
-        if b_button_topic:  # None: the trigger only (a takeover's hand; the policy's controller homes)
-            node.create_subscription(Empty, b_button_topic, self._on_b_button, 10)
+        # None: the trigger only (a takeover's hand; the policy's controller homes). Several topics: a press on
+        # any of them counts (both arms' teleops listening to both controllers' B, so either homes both).
+        topics = [b_button_topic] if isinstance(b_button_topic, str) else list(b_button_topic or ())
+        for topic in topics:
+            node.create_subscription(Empty, topic, self._on_b_button, 10)
 
     def gripper_opening(self):
         """The opening to command now (%: 0 closed, 100 open), or None."""
