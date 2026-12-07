@@ -2,7 +2,9 @@
 """ROS2 node: subscribe to wrist camera images, apply fixed corrections, republish.
 
 Reads camera_corrections.yaml (from calibrate_wrist_cameras.py) and republishes
-processed images on /cameras/{name}/image/processed. View in rqt_image_view.
+processed images on /cameras/{name}/image/processed, and their JPEG copy (quality 90) on
+/cameras/{name}/image/processed/compressed: the one compressed copy that recordings store, made where
+the image is made, as the ZED driver does for the third_eye. View in rqt_image_view.
 
     ros2 run --prefix 'python3' baxter_tools camera_correction_node.py
     # or just:
@@ -16,9 +18,10 @@ import numpy as np
 import rclpy
 import yaml
 from rclpy.node import Node
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 
 CAMERAS = ('left_hand_camera', 'right_hand_camera')
+JPEG_QUALITY = 90
 YAML_PATH = Path(__file__).resolve().parent / 'camera_corrections.yaml'
 
 
@@ -65,9 +68,12 @@ class CorrectionNode(Node):
             raise SystemExit(1)
 
         self._corrections = load_corrections()
-        self._pubs = {}
+        self._pubs, self._jpeg_pubs = {}, {}
         for cam, corr in self._corrections.items():
             self._pubs[cam] = self.create_publisher(Image, f'/cameras/{cam}/image/processed', 1)
+            self._jpeg_pubs[cam] = self.create_publisher(
+                CompressedImage, f'/cameras/{cam}/image/processed/compressed', 1
+            )
             self.create_subscription(Image, f'/cameras/{cam}/image', lambda msg, c=cam: self._on_image(c, msg), 1)
             self.get_logger().info(f'{cam}: wb={corr["wb"]}, gamma={corr["gamma"]}')
 
@@ -93,6 +99,11 @@ class CorrectionNode(Node):
         out.step = w * 3
         out.data = result.tobytes()
         self._pubs[cam].publish(out)
+        ok, jpeg = cv2.imencode('.jpg', result, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        if ok:
+            self._jpeg_pubs[cam].publish(
+                CompressedImage(header=msg.header, format='bgr8; jpeg compressed bgr8', data=jpeg.tobytes())
+            )
 
 
 def main():

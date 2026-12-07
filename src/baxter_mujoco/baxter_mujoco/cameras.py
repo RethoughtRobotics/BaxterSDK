@@ -4,7 +4,9 @@
   publishes   /cameras/{arm}_hand_camera/image (640 x 400 bgra8, as the robot), the same image on
               its image/processed (on the robot, camera_correction_node.py's output; a render needs no
               correction, and recorder and policies read that topic) and, in the cup
-              scene, the lab's third_eye (lab.toml, --third-eye picks which), each with its camera_info
+              scene, the lab's third_eye (lab.toml, --third-eye picks which), each with its camera_info;
+              and the JPEG copy recordings store (quality 90) on .../image/processed/compressed and the
+              third_eye's .../compressed, as the robot's correction node and ZED driver publish them
 
 The sim (baxter_ros) only streams its state: rendering three cameras inside it starved its physics
 loop of Python's GIL, so the arms ran at 83 % of real time. This process builds the same scene,
@@ -15,12 +17,13 @@ also runs beside the sim's viewer (GLX offscreen contexts beside a viewer crash 
 import argparse
 import os
 
+import cv2
 import mujoco
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import CameraInfo, Image, JointState
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState
 from std_msgs.msg import Float64MultiArray
 
 from baxter_mujoco import scenes
@@ -34,6 +37,7 @@ HAND_CAMERA_POS = (0.03825, 0.012, 0.015355)  # m
 HAND_CAMERA_AXES = np.array([[0, -1, 0], [-1, 0, 0], [0, 0, -1]]).T  # columns: image right, up, back
 HAND_CAMERA_FOVY = 89.4  # deg
 HAND_CAMERA_SIZE = (640, 400)  # px
+JPEG_QUALITY = 90
 
 
 class Camera:
@@ -42,8 +46,11 @@ class Camera:
     def __init__(self, node, name, topic, frame_id, size, focal, principal, encoding, hidden):
         self.name, self.encoding = name, encoding
         self.pubs = [node.create_publisher(Image, topic, 5)]
+        recorded = topic
         if name.endswith('_hand'):
             self.pubs.append(node.create_publisher(Image, f'{topic}/processed', 5))
+            recorded = f'{topic}/processed'
+        self.jpeg_pub = node.create_publisher(CompressedImage, f'{recorded}/compressed', 5)
         self.info_pub = node.create_publisher(CameraInfo, topic.rsplit('/', 1)[0] + '/camera_info', 5)
         (w, h), (fx, fy), (cx, cy) = size, focal, principal
         self.info = CameraInfo(width=int(w), height=int(h), distortion_model='plumb_bob', d=[0.0] * 5)
@@ -57,7 +64,8 @@ class Camera:
         self.info.header.stamp = stamp
         self.info_pub.publish(self.info)
         pubs = [pub for pub in self.pubs if pub.get_subscription_count()]
-        if not pubs:
+        jpeg = self.jpeg_pub.get_subscription_count() > 0
+        if not pubs and not jpeg:
             return
         w, h = self.info.width, self.info.height
         rgb = rig.render(self.name)
@@ -66,6 +74,14 @@ class Camera:
         msg.header.stamp, msg.header.frame_id = stamp, self.info.header.frame_id
         for pub in pubs:
             pub.publish(msg)
+        if jpeg:
+            ok, data = cv2.imencode(
+                '.jpg', np.ascontiguousarray(rgb[..., ::-1]), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
+            )
+            if ok:
+                out = CompressedImage(format=f'{self.encoding}; jpeg compressed bgr8', data=data.tobytes())
+                out.header = msg.header
+                self.jpeg_pub.publish(out)
 
 
 class Rig:
