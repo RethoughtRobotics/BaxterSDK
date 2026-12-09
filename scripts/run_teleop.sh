@@ -103,6 +103,9 @@ while (( $# )); do
             if [[ ! "$SESSION" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
                 echo "ERROR: --session needs a name (letters, digits, _ . -), e.g. Move_the_box_to_the_target, got '${SESSION}'" >&2; exit 1
             fi
+            if [[ "$SESSION" == *_ || "$SESSION" == *__* ]]; then
+                echo "ERROR: --session ${SESSION}: an underscore is a space in the prompt, so no trailing or double one" >&2; exit 1
+            fi
             TASK="${SESSION//_/ }"
             RECORD=1 ;;
         --camera) CAMERA=1 ;;
@@ -172,7 +175,9 @@ record_cmd() {
         arms=$(IFS=,; echo "${ARM_LIST[*]/given/$GIVEN_ARM}")
         (( ${#ARM_LIST[@]} > 1 )) && config=configs/baxter_bimanual_inpainted.yaml
         [[ " ${ARGS[*]} " == *" --no-gripper "* ]] && gripper=--no-gripper
-        exporter_cmd="adapt lerobot recorder/data/$(printf %q "$SESSION") --config ${config} --arms ${arms} --labels measured \
+        # the folder first: the exporter starts before the recorder makes it, and refuses a missing session
+        exporter_cmd="mkdir -p recorder/data/$(printf %q "$SESSION") recorder/data/datasets; \
+  adapt lerobot recorder/data/$(printf %q "$SESSION") --config ${config} --arms ${arms} --labels measured \
   --lead 6 ${gripper} --task $(printf %q "$TASK") --repo-id andnetdeboer/${dataset} \
   --output recorder/data/datasets/${dataset} --watch > recorder/data/datasets/${dataset}.export.log 2>&1 & exporter=\$!; \
   echo 'Exporting each saved episode to recorder/data/datasets/${dataset} (log: ${dataset}.export.log)'; "
