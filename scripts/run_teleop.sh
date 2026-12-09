@@ -3,7 +3,12 @@
 # when not run from a terminal, e.g. in a cluster job).
 # Usage: scripts/run_teleop.sh [--left|--right|--both] [options] [teleop options]
 #   --left, --right, --both  arms (default: both)
-#   --session NAME           record episodes to rethought_ai/recorder/data/NAME (implies --record)
+#   --session NAME           record episodes to rethought_ai/recorder/data/NAME (implies --record) and export
+#                            each one to a LeRobot dataset as soon as it is saved. NAME's underscores are the
+#                            task prompt's spaces: --session Move_the_Pepsi_box_to_the_target stores "Move the
+#                            Pepsi box to the target" with every frame. Dataset: recorder/data/datasets/
+#                            NAME_measured_lead6_inpainted (Hub id andnetdeboer/<same>). Quitting the recorder
+#                            joins the exported episodes; push to the Hub afterwards
 #   --record                 run the RethoughtAI recorder below the teleop
 #   --policy                 play the policy (rethought_ai scripts/run_inference) instead of VR: its TCP
 #                            target stream through the VR servo, IK and jerk-limited raw output (as
@@ -67,6 +72,7 @@ RECORD=""
 CAMERA=1
 CAMERA_TYPE=zed
 SESSION=""
+TASK=""
 POLICY=""
 STEER=""
 TAKEOVER=""
@@ -95,8 +101,9 @@ while (( $# )); do
             if [[ "$1" == --session ]]; then SESSION="${2:-}"; shift; else SESSION="${1#*=}"; fi
             # A name, never the next flag: "--session --policy" once created a session called --policy.
             if [[ ! "$SESSION" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
-                echo "ERROR: --session needs a name (letters, digits, _ . -), got '${SESSION}'" >&2; exit 1
+                echo "ERROR: --session needs a name (letters, digits, _ . -), e.g. Move_the_box_to_the_target, got '${SESSION}'" >&2; exit 1
             fi
+            TASK="${SESSION//_/ }"
             RECORD=1 ;;
         --camera) CAMERA=1 ;;
         --no-camera) CAMERA="" ;;
@@ -154,14 +161,29 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
   && { ${suppress}'${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop$(printf ' %q' "${ARGS[@]}")${1:+ --arm $1}${policy_args};${unsuppress} }; \
   echo; read -rp 'Teleop exited. Press Enter to close.'"
 }
-# RethoughtAI recorder; baxter_core_msgs (its button messages) come from the Baxter workspace
+# RethoughtAI recorder; baxter_core_msgs (its button messages) come from the Baxter workspace. With a session,
+# adapt lerobot --watch exports each saved episode beside it (measured labels led 6 steps, the live-inpainted
+# third_eye) and joins them when the recorder quits: Ctrl+C (SIGINT) is what makes it join, and set -m gives it its
+# own process group, as bash otherwise starts a script's background job with SIGINT ignored.
 record_cmd() {
+    local exporter_cmd="" joined=""
+    if [[ -n "$SESSION" ]]; then
+        local arms config=configs/baxter_inpainted.yaml gripper=--gripper dataset="${SESSION}_measured_lead6_inpainted"
+        arms=$(IFS=,; echo "${ARM_LIST[*]/given/$GIVEN_ARM}")
+        (( ${#ARM_LIST[@]} > 1 )) && config=configs/baxter_bimanual_inpainted.yaml
+        [[ " ${ARGS[*]} " == *" --no-gripper "* ]] && gripper=--no-gripper
+        exporter_cmd="adapt lerobot recorder/data/$(printf %q "$SESSION") --config ${config} --arms ${arms} --labels measured \
+  --lead 6 ${gripper} --task $(printf %q "$TASK") --repo-id andnetdeboer/${dataset} \
+  --output recorder/data/datasets/${dataset} --watch > recorder/data/datasets/${dataset}.export.log 2>&1 & exporter=\$!; \
+  echo 'Exporting each saved episode to recorder/data/datasets/${dataset} (log: ${dataset}.export.log)'; "
+        joined=" kill -INT \$exporter; echo 'Joining the exported episodes...'; wait \$exporter; tail -n 2 recorder/data/datasets/${dataset}.export.log;"
+    fi
     # The single quotes go into the pane's command so a session name stays one word; ${SESSION} expands here.
     # shellcheck disable=SC2016
     echo "cd '${RAI_DIR}' \
   && source '${SCRIPT_DIR}/env.sh' \
   && source .venv/bin/activate \
-  && record record baxter.yaml${SESSION:+ --session '${SESSION}'}${OTHER_ARM:+ --exclude ${OTHER_ARM}}${NO_VIZ:+ --no-viz}; \
+  && { ${exporter_cmd:+set -m; }${exporter_cmd}record record baxter.yaml${SESSION:+ --session '${SESSION}'}${OTHER_ARM:+ --exclude ${OTHER_ARM}}${NO_VIZ:+ --no-viz};${joined} }; \
   echo; read -rp 'Recorder exited. Press Enter to close.'"
 }
 # One arm: the recorder skips the other side's topics (camera, teleop, gripper)
