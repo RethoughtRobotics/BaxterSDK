@@ -20,6 +20,9 @@
 #                            since the touch is then no deadman
 #   --swap                   you stand beside Baxter, not facing it
 #   --no-gripper             the VR trigger and going home leave the gripper alone
+#   --no-collision-avoidance Baxter's own collision avoidance off while each arm's teleop runs (its
+#                            suppress topic at 10 Hz), so the hands can come close, e.g. in two-arm
+#                            assembly; nothing then stops the arms hitting each other or the body
 #   --zed                    use the ZED camera as third_eye (default)
 #   --realsense              use the RealSense D435i as third_eye
 #   --no-camera              do not start the third_eye camera
@@ -68,6 +71,7 @@ POLICY=""
 STEER=""
 TAKEOVER=""
 NO_VIZ=""
+NO_COLLISION=""
 while (( $# )); do
     case "$1" in
         --left)  ARMS="left" ;;
@@ -107,6 +111,7 @@ while (( $# )); do
             TAKEOVER=replace
             if [[ "${2:-}" == replace || "${2:-}" == nudge ]]; then TAKEOVER="$2"; shift; fi ;;
         --no-viz) NO_VIZ=1 ;;
+        --no-collision-avoidance) NO_COLLISION=1 ;;
         --swap)  SWAP=1; ARGS+=(--swap-hands false) ;;
         *)       ARGS+=("$1") ;;
     esac
@@ -133,7 +138,12 @@ if (( ${#ARM_LIST[@]} == 2 )); then ARGS+=(--vr-b-button-topic /vive/left/b_butt
 # Each pane sources env.sh. The python is spelled out instead of $PY: the terminal backend runs the
 # command through one more shell, which would expand $PY first, to nothing.
 teleop_cmd() {  # $1: arm, or empty when --arm was given directly
-    local arm="${1:-$GIVEN_ARM}" policy_args=""
+    local arm="${1:-$GIVEN_ARM}" policy_args="" suppress="" unsuppress=""
+    if [[ -n "$NO_COLLISION" ]]; then  # Baxter re-enables avoidance once the messages stop (Ctrl+C, exit)
+        suppress="ros2 topic pub -r 10 /robot/limb/${arm}/suppress_collision_avoidance std_msgs/msg/Empty '{}' > /dev/null 2>&1 \
+  & suppress=\$!; echo 'Collision avoidance suppressed on the ${arm} arm while this teleop runs'; "
+        unsuppress=" kill \$suppress;"
+    fi
     if [[ "$POLICY" == plan ]]; then
         policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${STEER:+ --steer}"
     elif [[ "$POLICY" == target ]]; then
@@ -141,7 +151,7 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
     fi
     echo "cd '${WS_DIR}' \
   && source '${SCRIPT_DIR}/env.sh' \
-  && '${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop$(printf ' %q' "${ARGS[@]}")${1:+ --arm $1}${policy_args}; \
+  && { ${suppress}'${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop$(printf ' %q' "${ARGS[@]}")${1:+ --arm $1}${policy_args};${unsuppress} }; \
   echo; read -rp 'Teleop exited. Press Enter to close.'"
 }
 # RethoughtAI recorder; baxter_core_msgs (its button messages) come from the Baxter workspace
