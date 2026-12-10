@@ -60,3 +60,7 @@ def test_it_starts_from_the_first_value():
     assert gripper([1.0], binary=0.3) == ['closed']
     assert gripper([0.0], binary=0.3) == ['open']
     assert gripper([0.6], binary=0.3) == ['closed']
+
+
+def test_b_one_half_is_one_line_at_half_way():
+    assert gripper([0.0, 0.49, 0.5, 0.51, 0.49], binary=0.5) == ['open', 'open', 'closed', 'closed', 'open']
