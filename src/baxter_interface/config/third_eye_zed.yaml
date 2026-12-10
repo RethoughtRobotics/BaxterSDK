@@ -18,7 +18,10 @@
 
     video:
       auto_exposure_gain: true
-      auto_whitebalance: true
+      # Fixed white balance: auto drifted with the room light (magenta in the evening, 2026-12-09), which changes the
+      # policy's overhead images. 56 (x100 K) made the white tabletop neutral under the lab lights (B/G/R 143/147/150).
+      auto_whitebalance: false
+      whitebalance_temperature: 56
 
     depth:
       depth_mode: NONE
