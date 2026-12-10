@@ -31,7 +31,7 @@
 #   --zed                    use the ZED camera as third_eye (default)
 #   --realsense              use the RealSense D435i as third_eye
 #   --no-camera              do not start the third_eye camera
-#   --no-viz                 recorder without its Rerun viewer
+#   --no-viz                 no Rerun viewer (with --record, --session or the record prompt)
 #   teleop options           any option of python -m baxter_teleop, listed below
 
 # Defaults come from src/baxter_teleop/config/teleop.yaml; options given here override them. Raw
@@ -253,7 +253,14 @@ done
 if [[ -n "$RECORD" ]]; then
     record_cmd > "${RUN_DIR}/record_prompt.sh"
 else
+    # The bag prompt streams nothing to Rerun, so the recorder's viewer runs beside it for the pane's life (closing
+    # the window hangs it up); not with --no-viz.
+    viewer=""
+    if [[ -z "$NO_VIZ" ]]; then
+        viewer="(cd '${RAI_DIR}' && source '${SCRIPT_DIR}/env.sh' && source .venv/bin/activate && exec record view baxter.yaml${OTHER_ARM:+ --exclude ${OTHER_ARM}}) > /dev/null 2>&1 &"
+    fi
     cat > "${RUN_DIR}/record_prompt.sh" <<PROMPT
+${viewer}
 cd '${SCRIPT_DIR}'
 echo 'Press Enter to record this session (edit the label first if you like). Ctrl+C stops recording.'
 read -e -p '\$ ' -i './record_teleop.sh baseline' cmd && history -s "\$cmd" && eval "\$cmd"
