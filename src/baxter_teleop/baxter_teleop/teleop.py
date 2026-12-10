@@ -113,6 +113,7 @@ class Teleop:
         self.gripper = self._connect_gripper(arm)  # baxter_interface.Gripper, or None without one
         self.gripper_step = float(gripper_step)  # % per [ or ] keypress
         self.drive_gripper = True  # False (--no-gripper): the VR trigger and going home leave it to the cuff buttons
+        self.binary_gripper = False  # True (--binary-gripper): the trigger only opens or closes the gripper fully
         self._gripper_target = None  # last commanded opening (%), where a key step starts from
         self._vr = None  # inputs.vr.VRController while VR teleop runs
 
@@ -440,8 +441,9 @@ class Teleop:
             'B, H or the right navigator OK home, ESC quit. By hand: squeeze the cuff to move, its '
             'dash/circle buttons close/open'
         )
-        controller = self._vr = VRController(self.node, trigger_topic, b_button_topic)
-        hand = VRController(self.node, takeover_trigger_topic, None) if takeover_trigger_topic else None
+        binary = self.binary_gripper
+        controller = self._vr = VRController(self.node, trigger_topic, b_button_topic, binary=binary)
+        hand = VRController(self.node, takeover_trigger_topic, None, binary=binary) if takeover_trigger_topic else None
         gripper_source = controller
         if self.gripper is not None and self.gripper.type() == 'electric' and not self.gripper.calibrated():
             self.node.get_logger().info('Calibrating the gripper...')

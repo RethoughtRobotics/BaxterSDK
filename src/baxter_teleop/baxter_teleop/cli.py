@@ -118,6 +118,12 @@ def parser():
         'H, the home button) does not open it',
     )
     p.add_argument(
+        '--binary-gripper',
+        action='store_true',
+        help="the trigger (a VR controller's, or a policy's gripper plan) only opens or closes the gripper fully: "
+        'pulled past half way closes it',
+    )
+    p.add_argument(
         '--home-button',
         default='right_button_ok',
         help="robot button (DigitalIO component) that sends the arm home, as B; every arm's teleop listens, "
@@ -234,6 +240,7 @@ def main(argv=None):
         gripper_step=args.gripper_step,
     )
     teleop.drive_gripper = not args.no_gripper
+    teleop.binary_gripper = args.binary_gripper
     config = {'args': vars(args), 'tcp_offset': teleop.tcp_offset.tolist(), 'ik': type(teleop.ik).__name__}
     # The controller (libsurvive_ros2 /vive/{hand}/...) driving this arm; swap_hands crosses them.
     hand = args.arm

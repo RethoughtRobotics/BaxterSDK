@@ -55,7 +55,7 @@ def source():
     s = object.__new__(VRController)
     s.smoothing, s.min_step, s.min_period, s.stale = 0.05, 0.5, 0.02, 0.5
     s._filtered = s._filtered_at = s._sent = None
-    s.trigger = None
+    s.trigger, s.binary = None, False
     return s
 
 
