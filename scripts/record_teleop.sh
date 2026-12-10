@@ -104,6 +104,10 @@ session_yaml() {
     sleep 0.2
 done ) &
 echo "Recording ${ROBOT} robot to ${BAG}. Ctrl+C to stop."
+# The label, latched, for a policy's head display (rethought_ai inference.episodes shows it on the bottom line)
+LABEL_QOS=(--qos-durability transient_local --qos-depth 1)
+ros2 topic pub -r 1 "${LABEL_QOS[@]}" /recorder/label std_msgs/msg/String "{data: '${LABEL}'}" > /dev/null 2>&1 &
+LABEL_PUB=$!
 trap ':' INT  # let Ctrl+C stop the recorder, then finish below (an ignored INT would be inherited)
 SELECT=(--regex "$TOPICS")
 read -ra CUSTOM <<< "$(python3 -m baxter_tools.provenance custom-data)"  # short form, in metadata.yaml
@@ -113,6 +117,8 @@ read -ra CUSTOM <<< "$(python3 -m baxter_tools.provenance custom-data)"  # short
 ros2 bag record -s mcap --storage-preset-profile zstd_fast "${SELECT[@]}" ${CUSTOM[0]:+--custom-data "${CUSTOM[@]}"} -o "$BAG" || true
 trap - INT
 [[ -n "${COMPRESS:-}" ]] && { kill -INT "$COMPRESS" 2>/dev/null || true; wait "$COMPRESS" 2>/dev/null || true; }
+kill "$LABEL_PUB" 2>/dev/null || true
+timeout 5 ros2 topic pub --once --keep-alive 1 "${LABEL_QOS[@]}" /recorder/label std_msgs/msg/String "{data: ''}" > /dev/null 2>&1 || true
 
 ros2 bag info "$BAG" | sed -n '/Duration/p;/Messages/p'
 echo "Saved ${BAG}"
