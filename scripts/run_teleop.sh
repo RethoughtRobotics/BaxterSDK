@@ -165,20 +165,20 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
   echo; read -rp 'Teleop exited. Press Enter to close.'"
 }
 # RethoughtAI recorder; baxter_core_msgs (its button messages) come from the Baxter workspace. With a session,
-# adapt lerobot --watch exports each saved episode beside it (measured labels led 6 steps, the live-inpainted
-# third_eye) and joins them when the recorder quits: Ctrl+C (SIGINT) is what makes it join, and set -m gives it its
+# adapt lerobot --watch exports each saved episode beside it (measured labels led 6 steps, the grippers always, even
+# with --no-gripper, which only keeps the teleop off them: a policy may still use them; the live-inpainted third_eye)
+# and joins them when the recorder quits: Ctrl+C (SIGINT) is what makes it join, and set -m gives it its
 # own process group, as bash otherwise starts a script's background job with SIGINT ignored.
 record_cmd() {
     local exporter_cmd="" joined=""
     if [[ -n "$SESSION" ]]; then
-        local arms config=configs/baxter_inpainted.yaml gripper=--gripper dataset="${SESSION}_measured_lead6_inpainted"
+        local arms config=configs/baxter_inpainted.yaml dataset="${SESSION}_measured_lead6_inpainted"
         arms=$(IFS=,; echo "${ARM_LIST[*]/given/$GIVEN_ARM}")
         (( ${#ARM_LIST[@]} > 1 )) && config=configs/baxter_bimanual_inpainted.yaml
-        [[ " ${ARGS[*]} " == *" --no-gripper "* ]] && gripper=--no-gripper
         # the folder first: the exporter starts before the recorder makes it, and refuses a missing session
         exporter_cmd="mkdir -p recorder/data/$(printf %q "$SESSION") recorder/data/datasets; \
   adapt lerobot recorder/data/$(printf %q "$SESSION") --config ${config} --arms ${arms} --labels measured \
-  --lead 6 ${gripper} --task $(printf %q "$TASK") --repo-id andnetdeboer/${dataset} \
+  --lead 6 --gripper --task $(printf %q "$TASK") --repo-id andnetdeboer/${dataset} \
   --output recorder/data/datasets/${dataset} --watch > recorder/data/datasets/${dataset}.export.log 2>&1 & exporter=\$!; \
   echo 'Exporting each saved episode to recorder/data/datasets/${dataset} (log: ${dataset}.export.log)'; "
         joined=" kill -INT \$exporter; echo 'Joining the exported episodes...'; wait \$exporter; tail -n 2 recorder/data/datasets/${dataset}.export.log;"
