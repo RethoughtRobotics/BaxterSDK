@@ -25,8 +25,9 @@
 #                            since the touch is then no deadman
 #   --swap                   you stand beside Baxter, not facing it
 #   --no-gripper             the VR trigger and going home leave the gripper alone
-#   --binary-gripper SWING   the trigger (VR or the policy's gripper plan) only opens or closes the gripper
-#                            fully, switching once it has moved by SWING (0..1): 0.3 easy, 0.9 hard
+#   --binary-gripper B       the trigger (VR or the policy's gripper plan; 0 open, 1 closed) only opens or
+#                            closes the gripper fully: at or below B open, at or above 1 - B closed, between
+#                            it keeps its last state (B up to 0.5, e.g. 0.3: open <= 0.3, closed >= 0.7)
 #   --no-collision-avoidance Baxter's own collision avoidance off while each arm's teleop runs (its
 #                            suppress topic at 10 Hz), so the hands can come close, e.g. in two-arm
 #                            assembly; nothing then stops the arms hitting each other or the body

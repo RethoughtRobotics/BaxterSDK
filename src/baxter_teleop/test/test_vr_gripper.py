@@ -1,4 +1,4 @@
-"""The trigger sets the gripper opening: continuously by default, fully open or closed with a binary swing."""
+"""The trigger sets the gripper opening: continuously by default, fully open or closed with binary B."""
 
 from types import SimpleNamespace
 
@@ -45,21 +45,18 @@ def test_the_opening_follows_the_trigger_by_default(value, expected):
     assert openings([value], binary=None) == [expected]
 
 
-def test_a_small_swing_switches_on_a_light_pull_and_a_light_release():
-    values = [0.0, 0.2, 0.3, 0.35, 0.1, 0.0]  # closes at a 0.3 rise; 0.35 to 0.1 is only 0.25, 0.35 to 0 opens
-    assert gripper(values, binary=0.3) == ['open', 'open', 'closed', 'closed', 'closed', 'open']
-
-
-def test_a_large_swing_needs_a_nearly_full_pull_and_release():
-    values = [0.0, 0.5, 0.8, 0.9, 0.4, 0.1, 0.0]
-    assert gripper(values, binary=0.9) == ['open', 'open', 'open', 'closed', 'closed', 'closed', 'open']
+def test_open_at_or_below_b_closed_at_or_above_1_minus_b_and_held_between():
+    values = [0.0, 0.5, 0.69, 0.7, 0.5, 0.31, 0.3, 0.5, 1.0]
+    expected = ['open', 'open', 'open', 'closed', 'closed', 'closed', 'open', 'open', 'closed']
+    assert gripper(values, binary=0.3) == expected
 
 
 def test_a_value_held_between_never_flickers():
-    values = [0.0, 0.5] + [0.5] * 20
-    assert set(gripper(values, binary=0.3)[1:]) == {'closed'}
+    values = [1.0] + [0.5] * 20
+    assert set(gripper(values, binary=0.3)) == {'closed'}
 
 
 def test_it_starts_from_the_first_value():
     assert gripper([1.0], binary=0.3) == ['closed']
     assert gripper([0.0], binary=0.3) == ['open']
+    assert gripper([0.6], binary=0.3) == ['closed']

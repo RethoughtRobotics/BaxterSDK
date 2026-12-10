@@ -113,7 +113,7 @@ class Teleop:
         self.gripper = self._connect_gripper(arm)  # baxter_interface.Gripper, or None without one
         self.gripper_step = float(gripper_step)  # % per [ or ] keypress
         self.drive_gripper = True  # False (--no-gripper): the VR trigger and going home leave it to the cuff buttons
-        self.binary_gripper = None  # a swing (--binary-gripper): the trigger only opens or closes the gripper fully
+        self.binary_gripper = None  # B (--binary-gripper): open at or below B, closed at or above 1 - B
         self._gripper_target = None  # last commanded opening (%), where a key step starts from
         self._vr = None  # inputs.vr.VRController while VR teleop runs
 
