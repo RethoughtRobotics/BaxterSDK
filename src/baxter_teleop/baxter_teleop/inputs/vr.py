@@ -278,8 +278,10 @@ class VRController:
 
     The trigger sets the gripper opening (released open, pulled closed): gripper_opening() gives it
     first-order filtered (smoothing, s), when it changed by min_step (%) at most every min_period
-    (s), and nothing while the trigger is stale. With binary, the trigger only opens or closes the gripper
-    fully: pulled past 0.3 closes it.
+    (s), and nothing while the trigger is stale. With binary (a swing, 0..1), the trigger only opens or closes
+    the gripper fully: it closes once the trigger has risen by the swing from its lowest value while open, and
+    opens once it has fallen by the swing from its highest value while closed. A small swing (0.3) switches on a
+    light pull or release, a large one (0.9) only on a nearly full one; a value held between never flickers.
     """
 
     def __init__(
@@ -291,10 +293,11 @@ class VRController:
         min_step=0.5,
         min_period=0.02,
         stale=0.5,
-        binary=False,
+        binary=None,
     ):
         self.trigger = None  # (value 0 released .. 1 pulled, receive time)
         self.binary = binary
+        self._closed = self._low = self._high = None  # binary state: closed, and the extremes since the last switch
         self.smoothing, self.min_step, self.min_period, self.stale = smoothing, min_step, min_period, stale
         self._filtered = self._filtered_at = self._sent = None  # opening filter state
         self._b_pressed = False
@@ -314,8 +317,8 @@ class VRController:
         if now - received > self.stale:
             return None
         pulled = float(np.clip(value, 0.0, 1.0))
-        if self.binary:
-            pulled = float(pulled >= 0.3)
+        if self.binary is not None:
+            pulled = self._switch(pulled)
         goal = 100.0 * (1.0 - pulled)
         if self._filtered is None:
             self._filtered, self._sent, self._filtered_at = goal, None, now
@@ -330,10 +333,22 @@ class VRController:
         self._sent = (self._filtered, now)
         return self._filtered
 
+    def _switch(self, pulled):
+        """The binary gripper: 1.0 closed or 0.0 open, switching after a swing of self.binary."""
+        if self._closed is None:
+            self._closed, self._low, self._high = pulled >= 0.5, pulled, pulled
+        self._low, self._high = min(self._low, pulled), max(self._high, pulled)
+        if not self._closed and pulled - self._low >= self.binary:
+            self._closed, self._high = True, pulled
+        elif self._closed and self._high - pulled >= self.binary:
+            self._closed, self._low = False, pulled
+        return float(self._closed)
+
     def restart_opening(self, opening):
         """The gripper was commanded elsewhere (opened on the way home): filter on from there."""
         if self._filtered is not None:
             self._filtered, self._sent = opening, None
+        self._closed = None  # binary: start again from the trigger's next value
 
     def take_b_press(self):
         """True once for each B press since the last call."""
