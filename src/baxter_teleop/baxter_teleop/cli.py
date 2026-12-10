@@ -120,10 +120,13 @@ def parser():
     p.add_argument(
         '--binary-gripper',
         type=float,
+        nargs='?',
+        const=0.5,
         metavar='B',
         default=None,
         help="the trigger (a VR controller's, or a policy's gripper plan; 0 open, 1 closed) only opens or closes "
-        'the gripper fully: at or below B it opens, at or above 1 - B it closes, between it keeps its last state',
+        'the gripper fully: at or below B it opens, at or above 1 - B it closes, between it keeps its last state '
+        '(B: 0.5 if not given, one line at half way)',
     )
     p.add_argument(
         '--home-button',
