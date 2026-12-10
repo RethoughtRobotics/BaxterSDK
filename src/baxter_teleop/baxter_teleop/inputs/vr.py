@@ -279,7 +279,7 @@ class VRController:
     The trigger sets the gripper opening (released open, pulled closed): gripper_opening() gives it
     first-order filtered (smoothing, s), when it changed by min_step (%) at most every min_period
     (s), and nothing while the trigger is stale. With binary, the trigger only opens or closes the gripper
-    fully: pulled past half way closes it.
+    fully: pulled past 0.3 closes it.
     """
 
     def __init__(
@@ -315,7 +315,7 @@ class VRController:
             return None
         pulled = float(np.clip(value, 0.0, 1.0))
         if self.binary:
-            pulled = float(pulled >= 0.5)
+            pulled = float(pulled >= 0.3)
         goal = 100.0 * (1.0 - pulled)
         if self._filtered is None:
             self._filtered, self._sent, self._filtered_at = goal, None, now

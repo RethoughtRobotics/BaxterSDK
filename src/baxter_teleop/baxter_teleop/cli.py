@@ -121,7 +121,7 @@ def parser():
         '--binary-gripper',
         action='store_true',
         help="the trigger (a VR controller's, or a policy's gripper plan) only opens or closes the gripper fully: "
-        'pulled past half way closes it',
+        'pulled past 0.3 of the way closes it',
     )
     p.add_argument(
         '--home-button',

@@ -29,6 +29,6 @@ def test_the_opening_follows_the_trigger_by_default(value, expected):
     assert opening(value, binary=False) == pytest.approx(expected)
 
 
-@pytest.mark.parametrize('value, expected', [(0.0, 100.0), (0.49, 100.0), (0.5, 0.0), (0.7, 0.0), (1.0, 0.0)])
-def test_binary_opens_or_closes_fully_at_half_way(value, expected):
+@pytest.mark.parametrize('value, expected', [(0.0, 100.0), (0.29, 100.0), (0.3, 0.0), (0.7, 0.0), (1.0, 0.0)])
+def test_binary_closes_fully_past_0_3_and_opens_fully_below(value, expected):
     assert opening(value, binary=True) == expected
