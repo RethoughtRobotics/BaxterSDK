@@ -119,9 +119,12 @@ def parser():
     )
     p.add_argument(
         '--binary-gripper',
-        action='store_true',
-        help="the trigger (a VR controller's, or a policy's gripper plan) only opens or closes the gripper fully: "
-        'pulled past 0.3 of the way closes it',
+        type=float,
+        metavar='SWING',
+        default=None,
+        help="the trigger (a VR controller's, or a policy's gripper plan) only opens or closes the gripper fully, "
+        'switching once it has moved by SWING (0..1) since the last switch: 0.3 switches on a light pull or release, '
+        '0.9 only on a nearly full one',
     )
     p.add_argument(
         '--home-button',
@@ -201,6 +204,8 @@ def parser():
 def main(argv=None):
     p = parser()
     args, ros_args = p.parse_known_args(sys.argv[1:] if argv is None else argv)
+    if args.binary_gripper is not None and not 0 < args.binary_gripper <= 1:
+        p.error('--binary-gripper SWING: between 0 (exclusive) and 1')
     if args.takeover and (args.input != 'vr' or args.vr_topic is None):
         p.error("--takeover needs --input vr following a policy's target (--vr-topic)")
     if args.steer and not (args.input == 'plan' or (args.input == 'vr' and args.vr_topic is not None)):
