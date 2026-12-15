@@ -22,15 +22,15 @@ def test_held_the_slider_sets_the_stiffness(share):
 
 
 def test_the_slider_at_its_top_is_baxters_zero_g_with_the_floor_stiffness_kept():
-    assert run(Authority(1.0, native_zero_g=True), 0.1) == (pytest.approx(FLOOR), True)
+    assert run(Authority(1.0), 0.1) == (pytest.approx(FLOOR), True)
 
 
 def test_an_unheld_cuff_leaves_the_arm_stiff_whatever_the_slider():
-    assert run(Authority(1.0, native_zero_g=True), 0.1, held=False) == (FULL, False)
+    assert run(Authority(1.0), 0.1, held=False) == (FULL, False)
 
 
 def test_letting_go_stiffens_at_max_raise():
-    authority = Authority(1.0, native_zero_g=True)
+    authority = Authority(1.0)
     run(authority, 0.1)
     stiffness, zero_g = authority.step(DT, False)
     assert not zero_g and stiffness == pytest.approx(FLOOR + MAX_RAISE * DT)
@@ -46,7 +46,7 @@ def test_a_fast_joint_in_the_stiffness_band_stiffens_at_the_raise_limit():
 
 
 def test_a_fast_joint_in_zero_g_is_left_alone():
-    authority = Authority(1.0, native_zero_g=True)
+    authority = Authority(1.0)
     run(authority, 0.1)
     assert authority.step(DT, True, 5.0) == (pytest.approx(FLOOR), True)
 
@@ -75,8 +75,3 @@ def test_a_paused_stream_sends_nothing_and_resumes_from_the_arm():
     stream.resume(arm)
     stream.offset = lambda dt, q: (arm - q, np.zeros(7))  # the glide seeded at the arm
     assert np.allclose(stream.tick().position, arm)
-
-
-def test_by_default_the_slider_top_is_the_floor_stiffness_not_zero_g():
-    stiffness, zero_g = run(Authority(1.0), 1.0)
-    assert stiffness == FLOOR and not zero_g
