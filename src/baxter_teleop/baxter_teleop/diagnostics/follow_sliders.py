@@ -5,6 +5,7 @@
     steer_follow_max_rate                  rad/s per joint: the fastest the setpoint follows a push
     steer_follow_max_offset                rad per joint: how far from the plan before the spring comes back
     steer_follow_feedforward               0 to 1: the setpoint's velocity goes out too, so the joints stop braking
+    steer_follow_feedforward_cutoff        Hz: that velocity's low-pass (lower is quieter, higher is quicker)
 
     python -m baxter_teleop.diagnostics.follow_sliders            (sets /follow_probe)
     python -m baxter_teleop.diagnostics.follow_sliders --node /left_arm_ee_teleop
@@ -28,6 +29,7 @@ NAMES = (
     'steer_follow_max_rate',
     'steer_follow_max_offset',
     'steer_follow_feedforward',
+    'steer_follow_feedforward_cutoff',
 )
 STEPS = 200  # slider positions across each range
 SEND_AFTER = 150  # ms without a move before a value is sent

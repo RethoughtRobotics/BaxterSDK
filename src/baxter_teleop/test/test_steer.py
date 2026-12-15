@@ -296,10 +296,23 @@ def test_feedforward_sends_the_offsets_own_rate():
     plan, q = np.zeros(7), np.full(7, 0.2)
     assert not follow().step(DT, plan, q, True)[1].any()
     f = follow()
-    f.feedforward = 1.0
+    f.feedforward, f.feedforward_cutoff = 1.0, 1e9
     before = f.offset.copy()
     offset, rate = f.step(DT, plan, q, True)
     assert np.allclose(rate, (offset - before) / DT)
+
+
+def test_the_feedforward_filter_quiets_measurement_noise():
+    """A held arm's noisy angle: the velocity sent jitters less with the rate filtered below the position."""
+    noise = np.random.default_rng(0).normal(0.0, 1e-3, (2000, 7))
+
+    def jitter(feedforward_cutoff):
+        f = follow(share=1.0)
+        f.cutoff, f.feedforward, f.feedforward_cutoff = 10.0, 1.0, feedforward_cutoff
+        rates = [f.step(DT, np.zeros(7), 0.1 + n, True)[1] for n in noise]
+        return np.std(np.diff(rates[500:], axis=0))
+
+    assert jitter(3.0) < 0.3 * jitter(1e9)
 
 
 def test_the_follow_loop_settings_are_live():

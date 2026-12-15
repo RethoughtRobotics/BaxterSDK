@@ -70,7 +70,12 @@ FOLLOW_LOOP = {
     'steer_follow_max_rate': ('max_rate', 0.2, 3.0),  # rad/s, per joint
     'steer_follow_max_offset': ('max_offset', 0.1, 1.5),  # rad, per joint
     'steer_follow_feedforward': ('feedforward', 0.0, 1.0),  # share of the offset's rate sent as velocity
+    'steer_follow_feedforward_cutoff': ('feedforward_cutoff', 0.5, 20.0),  # Hz, of that rate
 }
+# Hz: the feedforward rate's own low-pass. Differencing the offset multiplies the measurement's noise by its
+# frequency, and the joints play it as audible chatter; filtering the rate apart from the position keeps the
+# position quick (`cutoff`) and the velocity smooth.
+FEEDFORWARD_CUTOFF = 3.0
 MAX_SOFTNESS = 2.0  # phase margin 46 degrees at a 2000 N/m grip; at 3 it is 9, and unstable at 3000 N/m
 
 
@@ -123,11 +128,12 @@ class Follow:
     def __init__(self, cutoff, decay, max_rate, max_offset, feedforward=0.0):
         self.cutoff, self.decay = float(cutoff), float(decay)
         self.max_rate, self.max_offset, self.feedforward = float(max_rate), float(max_offset), float(feedforward)
-        self.share, self.offset = np.zeros(7), np.zeros(7)
+        self.feedforward_cutoff = FEEDFORWARD_CUTOFF
+        self.share, self.offset, self.rate = np.zeros(7), np.zeros(7), np.zeros(7)
 
     def step(self, dt, q_plan, q_measured, held):
-        """(offset, rate) one period on: the rate is `feedforward` times the offset's own. Released, it only
-        decays."""
+        """(offset, rate) one period on: the rate is `feedforward` times the offset's own, low-passed at
+        `feedforward_cutoff`. Released, the offset only decays."""
         following = held and q_measured is not None
         target = self.share * (q_measured - q_plan) if following else np.zeros(7)
         lag = 1.0 / (2 * np.pi * self.cutoff) if following else self.decay
@@ -135,7 +141,9 @@ class Follow:
         limit = self.max_rate * dt
         before = self.offset
         self.offset = np.clip(before + np.clip(change, -limit, limit), -self.max_offset, self.max_offset)
-        return self.offset, self.feedforward * (self.offset - before) / dt
+        raw = (self.offset - before) / dt
+        self.rate = self.rate + (raw - self.rate) * dt / (dt + 1.0 / (2 * np.pi * self.feedforward_cutoff))
+        return self.offset, self.feedforward * self.rate
 
 
 class CuffSteer:
