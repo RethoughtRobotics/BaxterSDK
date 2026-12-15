@@ -111,6 +111,11 @@ def main():
     p.add_argument('--arm', default='left', choices=('left', 'right'))
     p.add_argument('--out', type=Path, default=Path('follow_probe.npz'))
     p.add_argument('--hold', action='store_true', help='a plain position hold: follow share 0, admittance off')
+    p.add_argument(
+        '--no-trip',
+        action='store_true',
+        help='do not end on a joint far from its setpoint: for a softened arm (stiffness_slider), which leaves it',
+    )
     p.add_argument('--chase', type=float, default=None, metavar='GAIN', help='1/s: the held setpoint chases the arm')
     p.add_argument('--circle', type=float, default=None, metavar='RAD', help='circle s0 and s1 with this radius')
     p.add_argument('--period', type=float, default=4.0, help='s per turn of --circle')
@@ -124,6 +129,8 @@ def main():
     clock = lambda: node.get_clock().now().nanoseconds * 1e-9  # noqa: E731
     stream = ReplayStream(JointCommandPublisher(node, args.arm, names, limb.joint_names()), clock)
     steer = stream.offset = CuffSteer(node, args.arm, Cuff(node, args.arm), stream)
+    if args.no_trip:
+        steer.max_error = np.inf
     if args.hold or args.chase is not None:
         steer.follow.share[:] = 0.0
         steer.admittance.damping[:] = np.inf

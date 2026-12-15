@@ -8,7 +8,9 @@ names come from the robot's own plugin library and its live topic list. This win
     python -m baxter_teleop.diagnostics.stiffness_slider --arm left
 
 The slider's value is republished at PUBLISH_RATE, so the robot sees it whether it latches commands or not. STOP,
-closing the window and Ctrl-C all send 100 before the window goes.
+closing the window and Ctrl-C all send 100 before the window goes. While the box is ticked, Baxter's contact safety
+and collision avoidance are suppressed at the same rate (a soft arm moves in ways both read as a collision); nothing
+then stops the arm from hitting the body or the other arm.
 """
 
 import argparse
@@ -17,7 +19,7 @@ import tkinter as tk
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import UInt32
+from std_msgs.msg import Empty, UInt32
 
 FULL = 100  # %, Baxter's own stiffness at rest (read from /robot/limb/<arm>/stiffness)
 PUBLISH_RATE = 20  # Hz
@@ -28,9 +30,17 @@ class StiffnessSlider:
     def __init__(self, root, node, arm):
         self.root, self.node = root, node
         self.publisher = node.create_publisher(UInt32, f'/robot/limb/{arm}/command_stiffness', 10)
+        self.suppressors = [
+            node.create_publisher(Empty, f'/robot/limb/{arm}/{name}', 1)
+            for name in ('suppress_contact_safety', 'suppress_collision_avoidance')
+        ]
         self.value = tk.IntVar(value=FULL)
+        self.suppress = tk.BooleanVar(value=True)
         tk.Label(root, text=f'{arm} arm stiffness (%)', font=('TkDefaultFont', 14)).pack(padx=16, pady=(12, 0))
         tk.Scale(root, from_=0, to=FULL, orient='horizontal', length=520, variable=self.value).pack(padx=16)
+        tk.Checkbutton(root, text='suppress contact safety and collision avoidance', variable=self.suppress).pack(
+            padx=16, anchor='w'
+        )
         tk.Button(
             root,
             text='STOP  (back to 100)',
@@ -49,6 +59,9 @@ class StiffnessSlider:
 
     def tick(self):
         self.send(self.value.get())
+        if self.suppress.get():
+            for suppressor in self.suppressors:
+                suppressor.publish(Empty())
         rclpy.spin_once(self.node, timeout_sec=0)
         self.root.after(int(1000 / PUBLISH_RATE), self.tick)
 
