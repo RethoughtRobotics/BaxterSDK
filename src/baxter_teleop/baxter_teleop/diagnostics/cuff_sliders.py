@@ -10,6 +10,7 @@ and a STOP button that sets stiffness 0 (the arm stiff on the plan); with --stee
     stiffness                              0 the held arm stiff on the plan, 1 Baxter's zero-g
     return_time                            s: the setpoint's glide back to the plan after a release
 
+    python -m baxter_teleop.diagnostics.cuff_sliders            (both arms' teleops, set together)
     python -m baxter_teleop.diagnostics.cuff_sliders --arm left
 
 A plain Tk window (X11, no OpenGL). Each slider's range is the parameter's own; a value is sent when its slider
@@ -40,8 +41,8 @@ SPIN_EVERY = 20  # ms between ROS spins from the Tk loop
 
 
 class Sliders:
-    def __init__(self, root, client, ranges):
-        self.client, self.pending, self.scales = client, {}, {}
+    def __init__(self, root, clients, ranges):
+        self.clients, self.pending, self.scales = clients, {}, {}
         self.confirmed = {name: tk.StringVar(value='?') for name in ranges}
         for row, (name, (low, high)) in enumerate(ranges.items()):
             tk.Label(root, text=name, font=('TkDefaultFont', 12)).grid(row=2 * row, column=0, sticky='w', padx=12)
@@ -71,7 +72,7 @@ class Sliders:
                 height=2,
                 command=self.stop,
             ).grid(row=2 * len(ranges), column=0, columnspan=2, sticky='ew', padx=12, pady=12)
-        future = client.get_parameters(list(ranges))
+        future = clients[0].get_parameters(list(ranges))
         future.add_done_callback(lambda f: self.got(list(ranges), f))
 
     def stop(self):
@@ -91,24 +92,29 @@ class Sliders:
 
     def send(self, name, value):
         self.pending.pop(name, None)
-        future = self.client.set_parameters([Parameter(name, Parameter.Type.DOUBLE, value)])
-        future.add_done_callback(lambda f: self.sent(name, value, f))
+        futures = [c.set_parameters([Parameter(name, Parameter.Type.DOUBLE, value)]) for c in self.clients]
+        for future in futures:
+            future.add_done_callback(lambda f: self.sent(name, value, futures))
 
-    def sent(self, name, value, future):
-        ok = all(result.successful for result in future.result().results)
-        self.confirmed[name].set(f'{value:.3g}' if ok else 'refused')
+    def sent(self, name, value, futures):
+        """Shown once every teleop has answered: the value, or 'refused' if any did not take it."""
+        if all(f.done() for f in futures):
+            ok = all(r.successful for f in futures for r in f.result().results)
+            self.confirmed[name].set(f'{value:.3g}' if ok else 'refused')
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--arm', choices=('left', 'right'), required=True, help='the arm whose teleop to set')
+    p.add_argument('--arm', choices=('left', 'right', 'both'), default='both', help='the teleop(s) to set together')
     args = p.parse_args()
     rclpy.init()
     node = Node('cuff_sliders')
-    teleop = f'/{args.arm}_arm_ee_teleop'
-    client = AsyncParameterClient(node, teleop)
-    if not client.wait_for_services(timeout_sec=5.0):
-        raise SystemExit(f'{teleop} is not running')
+    teleops = [f'/{arm}_arm_ee_teleop' for arm in (('left', 'right') if args.arm == 'both' else (args.arm,))]
+    clients = [AsyncParameterClient(node, teleop) for teleop in teleops]
+    for teleop, client in zip(teleops, clients):
+        if not client.wait_for_services(timeout_sec=5.0):
+            raise SystemExit(f'{teleop} is not running')
+    client = clients[0]  # every teleop has the same parameters
     listed = client.list_parameters([*NAMES, STIFFNESS, 'return_time'], depth=1)
     rclpy.spin_until_future_complete(node, listed, timeout_sec=5.0)
     found = listed.result().result.names
@@ -120,8 +126,8 @@ def main():
         for name, d in zip(names, described.result().descriptors)
     }
     root = tk.Tk()
-    root.title(f'cuff: {teleop}')
-    Sliders(root, client, ranges)
+    root.title(f'cuff: {" + ".join(teleops)}')
+    Sliders(root, clients, ranges)
 
     def spin():
         rclpy.spin_once(node, timeout_sec=0)

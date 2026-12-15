@@ -19,7 +19,8 @@ while K climbs back to 100 at MAX_RAISE. Measured on the left arm (FinalProject/
   climb in 0.1 s still kicked 10 to 22 N m.
 - The glide: a setpoint left on the plan swings the softened arm back and past it; one built from the measured
   joints all along is positive feedback (it ran the wrist to its limit). The measured pose seeds it once.
-While held, Baxter's contact safety is suppressed too: a soft arm pushed by hand reads as a collision.
+While held, Baxter's contact safety and collision avoidance are suppressed too: a soft arm pushed by hand reads as a
+collision, and avoidance pushes the arm off where the hand takes it (the two arms work close in the crate task).
 """
 
 import numpy as np
@@ -70,7 +71,10 @@ class CuffStiffness:
         ns = f'/robot/limb/{arm}/'
         self._command = node.create_publisher(UInt32, ns + 'command_stiffness', 1)
         self._suppress_zero_g = node.create_publisher(Empty, ns + 'suppress_cuff_interaction', 1)
-        self._suppress_contact = node.create_publisher(Empty, ns + 'suppress_contact_safety', 1)
+        self._suppress_held = [
+            node.create_publisher(Empty, ns + topic, 1)
+            for topic in ('suppress_contact_safety', 'suppress_collision_avoidance')
+        ]
         node.create_subscription(SEAJointState, ns + 'gravity_compensation_torques', self._on_joints, 10)
         node.create_timer(PERIOD, self._tick)
         for name, value, low, high in (('stiffness', 0.0, 0.0, 1.0), ('return_time', RETURN_TIME, 0.5, 10.0)):
@@ -121,7 +125,8 @@ class CuffStiffness:
         if self.active:
             self._suppress_zero_g.publish(Empty())
         if held:
-            self._suppress_contact.publish(Empty())
+            for publisher in self._suppress_held:
+                publisher.publish(Empty())
 
     def _on_joints(self, msg):
         self.q_measured = np.array(msg.actual_position)[[msg.name.index(name) for name in self._names]]

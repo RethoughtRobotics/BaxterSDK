@@ -34,7 +34,7 @@ def test_held_the_slider_sets_baxters_stiffness_and_suppresses_its_zero_g(share)
     ticks(node, 1.0)
     assert s.stiffness == pytest.approx(FULL - (FULL - FLOOR) * share)
     assert s.live(np.zeros(7)) and NS + 'suppress_cuff_interaction' in node.published
-    assert NS + 'suppress_contact_safety' in node.published
+    assert {NS + 'suppress_contact_safety', NS + 'suppress_collision_avoidance'} <= set(node.published)
 
 
 def test_the_slider_at_its_top_leaves_the_squeeze_to_the_teleops_zero_g():
