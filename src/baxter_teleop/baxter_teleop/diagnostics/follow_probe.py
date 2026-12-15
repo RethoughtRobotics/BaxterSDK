@@ -143,14 +143,16 @@ class AuthorityOutput:
 
 
 class GlidedSteer:
-    """The stream's offset with --authority: the steer's (follow held off) plus the glide's."""
+    """The stream's offset with --authority: the glide's alone. The steer still runs, for the cuff and its contact
+    handling, but its admittance and follow offsets are dropped: they move the target while the cuff is held, so at
+    release the first setpoint landed 30 to 70 mrad from the arm as K climbed, a 12 N m kick (16:41)."""
 
     def __init__(self, steer, glide):
         self.steer, self.glide = steer, glide
 
     def __call__(self, dt, q_plan):
-        added, rate = self.steer(dt, q_plan)
-        return added + self.glide.offset, rate
+        self.steer(dt, q_plan)
+        return self.glide.offset.copy(), np.zeros(7)
 
     def reset(self):
         self.steer.reset()
