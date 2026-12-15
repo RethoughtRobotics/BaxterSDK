@@ -8,8 +8,10 @@ While the cuff is held:
     share < 1:   K = 100 - (100 - FLOOR) share   %
     share = 1:   Baxter's own cuff zero-g (its gravity compensation, no spring), with K left at FLOOR
 
-Released, K climbs back to 100 at MAX_RAISE while the target, moved to where the arm was let go, glides back to the
-plan over `return_time` (the caller's job, follow_probe --authority). The spring is never what brings the arm home:
+Released: catch, then glide. The caller moves the target to where the arm is (follow_probe --authority), and K climbs
+back to 100 at CATCH_RAISE, fast: with no gap between target and arm the spring holds no energy to release, so a fast
+climb only stops the arm where it was let go, before the hand's vanished force (gravity-model error, the soft spring's
+pull) can swing it (the 16:20 release jerk). The target then glides back to the plan over `return_time`. The spring is never what brings the arm home:
 on a low K it swung back and overshot, more the slower K rose (2026-12-15 16:16), and a fast rise from far away
 snapped (0.8 s felt rushed). Both limits are measured (follow_probe
 stiffness tests, 2026-12-15):
@@ -24,7 +26,8 @@ stiffness tests, 2026-12-15):
 
 FULL = 100  # %, Baxter's stiffness at rest
 FLOOR = 20.0  # %
-MAX_RAISE = 100.0  # %/s
+MAX_RAISE = 100.0  # %/s, whenever the target may be far from the arm (the speed guard)
+CATCH_RAISE = 800.0  # %/s, on release, the target at the arm: FLOOR to FULL in 0.1 s
 MAX_SPEED = 2.0  # rad/s, any joint
 
 
@@ -43,5 +46,6 @@ class Authority:
         engaged = held and not self.tripped
         self.zero_g = engaged and self.share >= 1.0
         wanted = FULL - (FULL - FLOOR) * min(max(self.share, 0.0), 1.0) if engaged else FULL
-        self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
+        raise_rate = CATCH_RAISE if not held else MAX_RAISE
+        self.stiffness = min(wanted, self.stiffness + raise_rate * dt)
         return self.stiffness, self.zero_g
