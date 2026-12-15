@@ -17,6 +17,8 @@ With --hold the setpoint never moves: what the push does to the arm is the posit
 the samples' joints minus q0 is that deflection. The same is published live as /follow_probe/deflection
 (JointState: position the deflection in mrad, effort the hand torque), for a live plot (rqt_plot).
 
+The cuff's buttons drive the gripper as in the teleop (dash closes, circle opens).
+
 Plays the pose the arm is in through the stream a plan plays through, so a squeeze keeps position control.
 Nothing else may command the arm: stop the teleop first. Squeeze the cuff, push, and raise a slider a little
 at a time. Letting go takes the share off, so let go at the first buzz. Stops on Ctrl-C, on Baxter's contact
@@ -42,6 +44,7 @@ from ..inputs.steer import CuffSteer, deadzone
 from ..outputs.raw_position import JointCommandPublisher
 from ..outputs.replay_stream import ReplayStream
 from ..settings import STEER, joint_names
+from ..teleop import Teleop
 
 RATE = 100.0  # Hz, of the samples
 CHASE_DEADZONE = np.array(STEER['chase_deadzone'], float)
@@ -86,6 +89,23 @@ class Circle:
         return q, qd, np.zeros(7)
 
 
+def electric_gripper(node, arm):
+    """The arm's electric gripper, calibrated and at the teleop's speed, or None (none fitted, or another type)."""
+    try:
+        gripper = baxter_interface.Gripper(arm, node=node)
+    except Exception as exc:  # the SDK raises a bare Exception when no gripper answers
+        print(f'No gripper control: {exc}', flush=True)
+        return None
+    if gripper.type() != 'electric':
+        print(f'No gripper control: a {gripper.type()} gripper', flush=True)
+        return None
+    gripper.set_velocity(Teleop.GRIPPER_VELOCITY)
+    if not gripper.calibrated():
+        print('Calibrating the gripper (it opens and closes once).', flush=True)
+        gripper.calibrate()
+    return gripper
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--arm', default='left', choices=('left', 'right'))
@@ -111,6 +131,7 @@ def main():
         node.declare_parameter('chase_gain_arm', args.chase)
         node.declare_parameter('chase_gain_wrist', WRIST_RATIO * args.chase)
     deflection = node.create_publisher(JointState, '/follow_probe/deflection', 10)
+    gripper = electric_gripper(node, args.arm)  # before the spin thread: the SDK's waits spin the node themselves
     # Its own thread: following acts on the newest joint angles and the sliders need the parameter services,
     # and one callback per wait (rclpy.spin_once) falls behind Baxter's state topics.
     executor = rclpy.get_global_executor()
@@ -137,6 +158,9 @@ def main():
         last = time.monotonic()
         while not steer.tripped and not steer.contact:
             steer.live(steer.q_measured)
+            action = steer.cuff.take_button()  # the cuff's buttons, as in the teleop: dash closes, circle opens
+            if action is not None and gripper is not None and gripper.ready():
+                (gripper.close if action == 'close' else gripper.open)()
             now = time.monotonic() - start
             dt, last = time.monotonic() - last, time.monotonic()
             if args.chase is not None:
