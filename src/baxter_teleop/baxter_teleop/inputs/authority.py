@@ -6,7 +6,11 @@ Baxter holds its commanded angles like a spring, torque = K (target - angle), an
 While the cuff is held:
 
     share < 1:   K = 100 - (100 - FLOOR) share   %
-    share = 1:   Baxter's own cuff zero-g (its gravity compensation, no spring), with K left at FLOOR
+    share = 1:   K = FLOOR, or with native_zero_g, Baxter's own cuff zero-g (its gravity compensation, no spring)
+
+native_zero_g is off by default: Baxter's exit from its cuff zero-g pushes the shoulder 18 to 25 N m 60 to 80 ms
+after the switch opens, toward no command sent, and the soft arm then slides 0.1 to 0.15 rad (16:47). FLOOR has no
+mode switch to exit.
 
 Released: the target is moved to where the arm is and glides back to the plan over `return_time` (Glide below),
 while K climbs back to 100 at MAX_RAISE, FLOOR to FULL in 0.7 s. The seed is a few ms old, so the first setpoint
@@ -41,17 +45,20 @@ MAX_SPEED = 2.0  # rad/s, any joint
 class Authority:
     """The stiffness to command and whether to let Baxter's zero-g in, one period at a time, without ROS."""
 
-    def __init__(self, share=0.0, return_time=1.5):
+    def __init__(self, share=0.0, return_time=1.5, native_zero_g=False):
         self.share = float(share)  # the slider, 0 to 1
+        self.native_zero_g = bool(native_zero_g)  # the slider's top is Baxter's zero-g, not FLOOR
         self.return_time = float(return_time)  # s, the target's glide back to the plan after release
         self.stiffness, self.zero_g, self.tripped = float(FULL), False, False
 
     def step(self, dt, held, speed=0.0):
         """(stiffness in %, zero_g) one period on; `speed` is the fastest joint's in rad/s."""
-        native = held and self.share >= 1.0  # Baxter's own zero-g: stable, and a guided arm moves fast in it
+        native = (
+            held and self.share >= 1.0 and self.native_zero_g
+        )  # Baxter's own zero-g: stable, and a guided arm moves fast in it
         self.tripped = speed > MAX_SPEED and not native
         engaged = held and not self.tripped
-        self.zero_g = engaged and self.share >= 1.0
+        self.zero_g = engaged and native
         wanted = FULL - (FULL - FLOOR) * min(max(self.share, 0.0), 1.0) if engaged else FULL
         self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
         return self.stiffness, self.zero_g

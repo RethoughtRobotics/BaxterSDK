@@ -251,7 +251,7 @@ def main():
             dt, last = time.monotonic() - last, time.monotonic()
             if authority:  # the follow loop stays off whatever its parameters say: on a low K it ran away
                 steer.follow.share[:], steer.follow.feedforward = 0.0, 0.0
-                zero_g_mode = authority.law.share >= 1.0
+                zero_g_mode = authority.law.share >= 1.0 and authority.law.native_zero_g
                 hold = steer.active and (steer.cuff.closed if zero_g_mode else steer.held)
                 in_zero_g = hold and zero_g_mode
                 if in_zero_g:  # Baxter's zero-g alone: nothing sent, nothing fed back
