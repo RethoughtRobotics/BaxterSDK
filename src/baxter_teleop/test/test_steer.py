@@ -205,6 +205,7 @@ def contact(node, state):
 
 def test_a_contact_pauses_steering_and_does_not_end_it():
     node, cuff, _, s = steer(squeezed=True)
+    s.held_overrides_contact = False
     contact(node, True)
     assert not s.live(np.full(7, 1.0))
     assert node.warnings and not node.errors and not s.tripped
@@ -212,6 +213,17 @@ def test_a_contact_pauses_steering_and_does_not_end_it():
     assert not node.published
     contact(node, False)
     assert s.live(np.zeros(7))
+
+
+def test_a_held_cuff_suppresses_contact_safety_and_a_released_one_does_not():
+    node, cuff, _, s = steer(squeezed=True)
+    s.held_overrides_contact = True
+    contact(node, True)
+    assert s.live(np.zeros(7))
+    node.timer()
+    assert node.published == ['/robot/limb/left/suppress_cuff_interaction', '/robot/limb/left/suppress_contact_safety']
+    cuff.squeezed = False
+    assert not s.live(np.zeros(7))
 
 
 def test_a_trip_names_the_joint():

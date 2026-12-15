@@ -62,6 +62,9 @@ steer:
   # gravity-model error lets it sag while squeezed, up to follow_max_offset; release still returns it.
   max_follow: 1.0
   follow_max_rate: 1.0  # rad/s, per joint
+  # While the cuff is held, Baxter's contact safety is suppressed and its collision flag does not pause
+  # steering: following at a near 1 trips it with no real contact. The person holding the arm is the safety.
+  suppress_contact_while_held: true
   follow_max_offset: 0.6  # rad, per joint: past it the position hold's spring comes back
   # rad: past this, while held, the arm is not following its setpoints (a freed arm drifts well past it). A
   # firm push leads the rate-limited setpoint (follow_max_rate) by up to ~0.15 rad, so the margin sits above that.

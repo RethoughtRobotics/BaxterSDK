@@ -157,6 +157,10 @@ class CuffSteer:
         self._now = lambda: node.get_clock().now().nanoseconds * 1e-9
         ns = f'/robot/limb/{arm}/'
         self._suppress = node.create_publisher(Empty, ns + 'suppress_cuff_interaction', 1)
+        # While the cuff is held the arm's own contact safety is suppressed (Rethink's suppress_contact_safety):
+        # following moves the arm in ways its torque model does not predict, which it reads as a collision.
+        self.held_overrides_contact = bool(STEER['suppress_contact_while_held'])
+        self._suppress_contact = node.create_publisher(Empty, ns + 'suppress_contact_safety', 1)
         self._state = node.create_publisher(JointState, f'/teleop/{arm}/steer_state', 10)
         node.create_subscription(SEAJointState, ns + 'gravity_compensation_torques', self._on_effort, 10)
         node.create_subscription(CollisionDetectionState, ns + 'collision_detection_state', self._on_contact, 10)
@@ -176,7 +180,8 @@ class CuffSteer:
     @property
     def active(self):
         """A squeeze steers now, rather than giving zero-g: a plan plays and the suppression is sent."""
-        return self.stream.active and not self.tripped and not self.contact
+        contact = self.contact and not (self.held_overrides_contact and self.cuff.squeezed)
+        return self.stream.active and not self.tripped and not contact
 
     @property
     def held(self):
@@ -246,7 +251,7 @@ class CuffSteer:
 
     def _on_contact(self, msg):
         contact = bool(msg.collision_state)
-        if contact and not self.contact and self.held:
+        if contact and not self.contact and self.held and not self.held_overrides_contact:
             self.node.get_logger().warning(
                 f'Cuff steering paused: Baxter contact safety, hand torque {np.round(self.hand_torque(), 1)} N m'
             )
@@ -255,6 +260,8 @@ class CuffSteer:
     def _keep_suppressed(self):
         if self.active:
             self._suppress.publish(Empty())
+            if self.held_overrides_contact and self.cuff.squeezed:
+                self._suppress_contact.publish(Empty())
 
     def _on_effort(self, msg):
         i = [msg.name.index(name) for name in self._names]

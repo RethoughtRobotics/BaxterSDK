@@ -156,7 +156,7 @@ def main():
     print(f'{what}. Squeeze, push, raise the sliders slowly. Ctrl-C to stop.', flush=True)
     try:
         last = time.monotonic()
-        while not steer.tripped and not steer.contact:
+        while steer.active:
             steer.live(steer.q_measured)
             action = steer.cuff.take_button()  # the cuff's buttons, as in the teleop: dash closes, circle opens
             if action is not None and gripper is not None and gripper.ready():
