@@ -19,6 +19,7 @@ from .differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
 from .inputs.cuff import Cuff
 from .inputs.keyboard import KeyboardTarget, twist_from_key
 from .inputs.steer import CuffSteer
+from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, start_raw_position_output
@@ -175,7 +176,7 @@ class Teleop:
             max_delta_jump=max_delta_jump,
         )
         self._cuff = None  # inputs.cuff.Cuff while VR teleop runs
-        self._steer = None  # inputs.steer.CuffSteer with --steer
+        self._steer = None  # inputs.steer.CuffSteer with --steer, inputs.stiffness.CuffStiffness with --stiffness
         self._home_requested = False
 
     def _connect_gripper(self, arm):
@@ -422,7 +423,14 @@ class Teleop:
         self.spin_target(target, on_key)
 
     def spin_vr(
-        self, target, trigger_topic, b_button_topic, home_button=None, takeover_trigger_topic=None, steer=False
+        self,
+        target,
+        trigger_topic,
+        b_button_topic,
+        home_button=None,
+        takeover_trigger_topic=None,
+        steer=False,
+        stiffness=False,
     ):
         """Follow a VRTarget. The controller's analog trigger sets the gripper opening (released
         open, pulled closed) and its B button sends the arm home (as H), as does the robot button
@@ -431,7 +439,8 @@ class Teleop:
         With a Takeover target, the operator's trigger (takeover_trigger_topic) drives the gripper
         while they drive the arm, and each cycle says on /teleop/{arm}/takeover whether they do. With
         a Nudge target the same while they nudge, said on /teleop/{arm}/nudging, with the offset on
-        /teleop/{arm}/correction_offset. With `steer` a squeeze steers the streaming policy (inputs/steer.py),
+        /teleop/{arm}/correction_offset. With `steer` a squeeze steers the streaming policy (inputs/steer.py, or
+        with `stiffness` softens the arm on it, inputs/stiffness.py),
         said on /teleop/{arm}/steering; the squeeze and the arm's TCP offset from the plan go out every cycle on
         /kinesthetic/{arm}/active and /kinesthetic/{arm}/offset.
         The keyboard keeps gripper/home/ESC."""
@@ -453,7 +462,8 @@ class Teleop:
             self._home_button.state_changed.connect(self._on_home_button)
         self._cuff = Cuff(self.node, self.arm)
         if steer:
-            self._steer = self.raw_output.offset = CuffSteer(self.node, self.arm, self._cuff, self.raw_output)
+            kind = CuffStiffness if stiffness else CuffSteer
+            self._steer = self.raw_output.offset = kind(self.node, self.arm, self._cuff, self.raw_output)
         cuff_was_squeezed = False
 
         def on_cycle():

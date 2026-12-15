@@ -16,6 +16,9 @@
 #                            cuff and push to steer it, the policy still driving; otherwise a squeeze is zero-g
 #   --policy-plan            the policy's plan through the replay stream (--input plan) instead
 #   --steer, --no-steer      cuff steering on or off with any policy mode (on by default with --policy)
+#   --stiffness              cuff steering by stiffness instead (baxter_teleop/inputs/stiffness.py): held, the arm
+#                            softens on the policy's plan by the teleop node's stiffness slider (0 stiff, 1 zero-g);
+#                            sliders: python -m baxter_teleop.diagnostics.cuff_sliders --arm ARM
 #   --policy-target          follow the policy's TCP target stream as a VR controller (servo and IK):
 #                            for policies trained on teleop goals, which that servo was chasing
 #   --takeover [nudge]       with --policy-target: touch your controller's trackpad to drive the arm
@@ -78,6 +81,7 @@ SESSION=""
 TASK=""
 POLICY=""
 STEER=""
+STIFFNESS=""
 TAKEOVER=""
 NO_VIZ=""
 NO_COLLISION=""
@@ -120,6 +124,7 @@ while (( $# )); do
         --policy-target) POLICY=target ;;
         --steer) STEER=1 ;;
         --no-steer) STEER=0 ;;
+        --stiffness) STEER=1; STIFFNESS=1 ;;
         --takeover)
             TAKEOVER=replace
             if [[ "${2:-}" == replace || "${2:-}" == nudge ]]; then TAKEOVER="$2"; shift; fi ;;
@@ -158,9 +163,9 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
         unsuppress=" kill \$suppress;"
     fi
     if [[ "$POLICY" == plan ]]; then
-        policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${STEER:+ --steer}"
+        policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${STEER:+ --steer}${STIFFNESS:+ --stiffness}"
     elif [[ "$POLICY" == target ]]; then
-        policy_args=" --vr-config vr_axes_policy.yaml --vr-topic /policy/${arm}/target --vr-trigger-topic /policy/${arm}/trigger${TAKEOVER:+ --takeover $TAKEOVER}${STEER:+ --steer}"
+        policy_args=" --vr-config vr_axes_policy.yaml --vr-topic /policy/${arm}/target --vr-trigger-topic /policy/${arm}/trigger${TAKEOVER:+ --takeover $TAKEOVER}${STEER:+ --steer}${STIFFNESS:+ --stiffness}"
     fi
     echo "cd '${WS_DIR}' \
   && source '${SCRIPT_DIR}/env.sh' \

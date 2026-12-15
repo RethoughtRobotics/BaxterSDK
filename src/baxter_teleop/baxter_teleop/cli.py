@@ -90,6 +90,11 @@ def parser():
         help="a policy's plan or target stream: a held cuff steers it, position control kept, instead of zero-g",
     )
     p.add_argument(
+        '--stiffness',
+        action='store_true',
+        help="steer (as --steer) by stiffness: a held cuff softens the arm on the plan by the node's stiffness slider (inputs/stiffness.py)",
+    )
+    p.add_argument(
         '--takeover',
         nargs='?',
         const='replace',
@@ -210,6 +215,7 @@ def main(argv=None):
         p.error('--binary-gripper B: above 0 and at most 0.5 (B and 1 - B must not cross)')
     if args.takeover and (args.input != 'vr' or args.vr_topic is None):
         p.error("--takeover needs --input vr following a policy's target (--vr-topic)")
+    args.steer = args.steer or args.stiffness
     if args.steer and not (args.input == 'plan' or (args.input == 'vr' and args.vr_topic is not None)):
         p.error(
             "--steer steers a policy: use it with --input plan or --input vr following a policy's target (--vr-topic)"
@@ -303,6 +309,7 @@ def main(argv=None):
                 target=target,
                 takeover_trigger_topic=f'/vive/{hand}/trigger' if args.takeover else None,
                 steer=args.steer,
+                stiffness=args.stiffness,
             )
         elif args.input == 'plan':
             teleop.spin_vr(
@@ -311,6 +318,7 @@ def main(argv=None):
                 home_button=args.home_button,
                 target=PlanTarget(teleop.node, args.trajectory_topic or f'/policy/{args.arm}/path', teleop.kinematics),
                 steer=args.steer,
+                stiffness=args.stiffness,
             )
         elif args.input == 'trajectory':
             # The VR policy servo's gain and per-axis scales, so a path is chased as a VR target is
