@@ -5,6 +5,7 @@ calm. Follow is explained in inputs/steer.py.
     ros2 run rqt_reconfigure rqt_reconfigure     (follow_probe: steer_follow_arm, steer_follow_wrist)
     python -m baxter_teleop.diagnostics.follow_probe --hold   (the plain hold: no follow, no admittance)
     python -m baxter_teleop.diagnostics.follow_probe --chase 3   (the setpoint chases the arm while held)
+    python -m baxter_teleop.diagnostics.follow_probe --circle 0.05   (the plan circles; feel the sliders against it)
 
 With --chase G the held setpoint moves toward the measured joints at G per second times the deflection
 (a 3 mrad deadzone keeps a free arm still): the arm goes where the hand pushes it, at a speed set by the
@@ -61,13 +62,41 @@ class Pose:
         return self.q, self.qd, np.zeros(7)
 
 
+class Circle:
+    """A plan that circles around q0 on s0 (sideways) and s1 (up and down), `radius` rad, one turn per
+    `period` s, so the follow share can be felt against a moving plan rather than a held pose. The radius
+    eases in over RAMP s (smoothstep) so the arm starts without a jerk. `q` is the plan's newest point."""
+
+    RAMP = 2.0  # s
+    JOINTS = (0, 1)  # s0, s1
+
+    def __init__(self, q0, radius, period):
+        self.q0, self.q, self.radius, self.w = q0.copy(), q0.copy(), radius, 2 * np.pi / period
+
+    def __call__(self, t):
+        u = min(max(t / self.RAMP, 0.0), 1.0)
+        s, ds = 3 * u**2 - 2 * u**3, (6 * u - 6 * u**2) / self.RAMP if u < 1.0 else 0.0
+        a, da = self.radius * s, self.radius * ds
+        sin, cos = np.sin(self.w * t), np.cos(self.w * t)
+        offset = np.array([a * sin, a * (1 - cos)])
+        rate = np.array([da * sin + a * self.w * cos, da * (1 - cos) + a * self.w * sin])
+        q, qd = self.q0.copy(), np.zeros(7)
+        q[list(self.JOINTS)], qd[list(self.JOINTS)] = self.q0[list(self.JOINTS)] + offset, rate
+        self.q = q
+        return q, qd, np.zeros(7)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--arm', default='left', choices=('left', 'right'))
     p.add_argument('--out', type=Path, default=Path('follow_probe.npz'))
     p.add_argument('--hold', action='store_true', help='a plain position hold: follow share 0, admittance off')
     p.add_argument('--chase', type=float, default=None, metavar='GAIN', help='1/s: the held setpoint chases the arm')
+    p.add_argument('--circle', type=float, default=None, metavar='RAD', help='circle s0 and s1 with this radius')
+    p.add_argument('--period', type=float, default=4.0, help='s per turn of --circle')
     args = p.parse_args()
+    if args.circle is not None and (args.chase is not None or not 0 < args.circle <= 0.1):
+        p.error('--circle takes a radius in (0, 0.1] rad and no --chase')
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl-C must still reach the arm's hold
     node = Node('follow_probe')
     limb = baxter_interface.Limb(args.arm, node)
@@ -99,10 +128,11 @@ def main():
         time.sleep(SPIN_WAIT)
     q0 = steer.q_measured.copy()
     samples, start = [], time.monotonic()
-    pose = Pose(q0.copy())
+    pose = Pose(q0.copy()) if args.circle is None else Circle(q0, args.circle, args.period)
     stream.play(pose, clock())
     stream.start()
-    print('Holding this pose. Squeeze, push, raise the sliders slowly. Ctrl-C to stop.', flush=True)
+    what = 'Holding this pose' if args.circle is None else f'Circling ({args.circle} rad, {args.period} s per turn)'
+    print(f'{what}. Squeeze, push, raise the sliders slowly. Ctrl-C to stop.', flush=True)
     try:
         last = time.monotonic()
         while not steer.tripped and not steer.contact:
