@@ -2,7 +2,15 @@
 drive the gripper (dash closes, circle opens), as baxter_examples gripper_cuff_control does for
 kinesthetic demonstrations."""
 
+import time
+
 import baxter_interface
+
+# s: a squeeze counts at once, a release only after the switch has read open this long. The switch chatters while
+# held: of 193 open spells in the 2026-12-15 recordings, 50 lasted under 50 ms and 92 under 200 ms, and each false
+# release jerked the arm. A person cannot let go and grip again much faster than a reaction time (~0.2 s), so a
+# shorter open is the switch, not the hand; the cost is a release noticed 0.2 s late.
+RELEASE_DEBOUNCE = 0.2
 
 
 class Cuff:
@@ -17,10 +25,16 @@ class Cuff:
         self._close.state_changed.connect(self._on_close)
         self._open.state_changed.connect(self._on_open)
         self._pressed = None  # 'close' or 'open', pressed since the last take_button()
+        self._clock = time.monotonic
+        self._last_closed = -float('inf')
 
     @property
     def squeezed(self):
-        return bool(self._squeeze.state)
+        """Squeezed now, or released for less than RELEASE_DEBOUNCE."""
+        now = self._clock()
+        if self._squeeze.state:
+            self._last_closed = now
+        return now - self._last_closed < RELEASE_DEBOUNCE
 
     def take_button(self):
         """The gripper button pressed since the last call ('close', 'open'), or None."""
