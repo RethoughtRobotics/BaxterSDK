@@ -54,9 +54,6 @@ steer:
   cutoff: 5.0  # Hz, of the torque filter
   max_rate: 0.4  # rad/s, per joint
   max_offset: 0.3  # rad, per joint
-  chase_gain_arm: 20.0  # 1/s, deflection chase gain for s0-e1 (verified on follow_probe --chase 20)
-  chase_gain_wrist: 50.0  # 1/s, wrist needs more gain (smaller deflections)
-  chase_deadzone: [3.0e-3, 3.0e-3, 3.0e-3, 3.0e-3, 1.0e-3, 1.0e-3, 1.0e-3]  # rad, per joint
   follow: 0.95  # the follow sliders' start, arm and wrist: the share a of the deflection the setpoint takes
   # The top of the follow sliders: at 1 nothing pulls the held arm back to the plan (zero-g feel), so a
   # gravity-model error lets it sag while squeezed, up to follow_max_offset; release still returns it.

@@ -36,11 +36,6 @@ class Cuff:
             self._last_closed = now
         return now - self._last_closed < RELEASE_DEBOUNCE
 
-    @property
-    def closed(self):
-        """The switch itself, undebounced: what Baxter's own zero-g follows."""
-        return bool(self._squeeze.state)
-
     def take_button(self):
         """The gripper button pressed since the last call ('close', 'open'), or None."""
         pressed, self._pressed = self._pressed, None

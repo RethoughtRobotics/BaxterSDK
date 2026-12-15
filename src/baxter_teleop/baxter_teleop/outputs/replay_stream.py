@@ -16,10 +16,6 @@ the last one sent, and the velocity sent with it is that of the clamped step.
 `offset`, if set, is called each period with the period and the plan's joints and returns a joint offset
 and its rate, added to the setpoint (inputs/steer.py): the path that moves at 200 Hz while plans arrive at 25 Hz. It stays
 inside the joint limits.
-
-`paused` sends nothing while the trajectory keeps its clock, for Baxter's own cuff zero-g (inputs/authority.py): a
-command sent then is acted on, and one built from the measured joints is positive feedback. resume(q) sends again,
-the step limit counted from q, the arm's pose, not from the last setpoint before the pause.
 """
 
 import threading
@@ -44,7 +40,6 @@ class ReplayStream:
         self._last = None  # the last Setpoint sent
         self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
         self._thread, self._running = None, False
-        self.paused = False
 
     @property
     def active(self):
@@ -78,16 +73,10 @@ class ReplayStream:
             if self.offset is not None:
                 self.offset.reset()
 
-    def resume(self, q):
-        """Send again after a pause, as if the last setpoint were the pose q."""
-        with self._lock:
-            self._last = Setpoint(np.asarray(q, float), np.zeros(7), np.zeros(7))
-            self.paused = False
-
     def tick(self):
         """One period: sample the trajectory now and send it, as replay's pose mode does."""
         with self._lock:
-            if self._trajectory is None or self.paused:
+            if self._trajectory is None:
                 return None
             q, qd, qdd = self._trajectory(self.clock() - self._t0)
             q, qd, qdd = np.asarray(q), np.asarray(qd), np.asarray(qdd)
