@@ -7,7 +7,7 @@
     steer_follow_feedforward               0 to 1: the setpoint's velocity goes out too, so the joints stop braking
     steer_follow_feedforward_cutoff        Hz: that velocity's low-pass (lower is quieter, higher is quicker)
     authority                              follow_probe --authority: 0 stiff, 1 zero-g while squeezed, the only
-                                           slider shown then (inputs/authority.py)
+                                           slider shown then with return_time (s, the handback after release)
 
     python -m baxter_teleop.diagnostics.follow_sliders            (sets /follow_probe)
     python -m baxter_teleop.diagnostics.follow_sliders --node /left_arm_ee_teleop
@@ -112,10 +112,10 @@ def main():
     client = AsyncParameterClient(node, args.node)
     if not client.wait_for_services(timeout_sec=5.0):
         raise SystemExit(f'{args.node} is not running')
-    listed = client.list_parameters([*NAMES, AUTHORITY], depth=1)
+    listed = client.list_parameters([*NAMES, AUTHORITY, 'return_time'], depth=1)
     rclpy.spin_until_future_complete(node, listed, timeout_sec=5.0)
     found = listed.result().result.names
-    names = [AUTHORITY] if AUTHORITY in found else [n for n in NAMES if n in found]
+    names = [AUTHORITY, 'return_time'] if AUTHORITY in found else [n for n in NAMES if n in found]
     described = client.describe_parameters(names)
     rclpy.spin_until_future_complete(node, described, timeout_sec=5.0)
     ranges = {

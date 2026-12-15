@@ -111,6 +111,8 @@ class AuthorityOutput:
         self.share = node.create_publisher(Float64, '/follow_probe/authority', 10)
         span = FloatingPointRange(from_value=0.0, to_value=1.0, step=0.0)
         node.declare_parameter('authority', self.law.share, ParameterDescriptor(floating_point_range=[span]))
+        back = FloatingPointRange(from_value=0.5, to_value=10.0, step=0.0)
+        node.declare_parameter('return_time', self.law.return_time, ParameterDescriptor(floating_point_range=[back]))
         node.declare_parameter('stop', False)  # follow_sliders' STOP: end the probe, stiffness back to 100
         node.add_on_set_parameters_callback(self._on_parameters)
 
@@ -118,6 +120,8 @@ class AuthorityOutput:
         for parameter in parameters:
             if parameter.name == 'authority':
                 self.law.share = float(parameter.value)
+            elif parameter.name == 'return_time':
+                self.law.return_time = float(parameter.value)
         return SetParametersResult(successful=True)
 
     def step(self, dt, q, held):
