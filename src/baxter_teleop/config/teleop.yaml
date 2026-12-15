@@ -58,7 +58,9 @@ steer:
   chase_gain_wrist: 50.0  # 1/s, wrist needs more gain (smaller deflections)
   chase_deadzone: [3.0e-3, 3.0e-3, 3.0e-3, 3.0e-3, 1.0e-3, 1.0e-3, 1.0e-3]  # rad, per joint
   follow: 0.95  # the follow sliders' start, arm and wrist: the share a of the deflection the setpoint takes
-  max_follow: 0.95  # the top of the follow sliders: at 1 nothing pulls the arm back to the plan
+  # The top of the follow sliders: at 1 nothing pulls the held arm back to the plan (zero-g feel), so a
+  # gravity-model error lets it sag while squeezed, up to follow_max_offset; release still returns it.
+  max_follow: 1.0
   follow_max_rate: 1.0  # rad/s, per joint
   follow_max_offset: 0.6  # rad, per joint: past it the position hold's spring comes back
   # rad: past this, while held, the arm is not following its setpoints (a freed arm drifts well past it). A

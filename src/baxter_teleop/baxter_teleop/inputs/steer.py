@@ -43,8 +43,10 @@ Softness moves only the small part of what the hand feels: Baxter's position hol
 that spring out instead. While held, the setpoint takes on a share `a` of the arm's distance from the plan:
     setpoint = plan + a (measured - plan),   so   stiffness = k (1 - a)
 for steer_follow_arm (s0 to e1) and steer_follow_wrist, 0 the plain position hold. It feeds the measured
-position back into the command, which is stable while a times the servo's gain stays below 1: the share
-stops short of 1, the measurement is low-passed at `cutoff`, and no velocity feedforward goes with it.
+position back into the command, which is stable while a times the servo's gain stays below 1: the
+measurement is low-passed at `cutoff` and no velocity feedforward goes with it. At a = 1 (max_follow) the
+loop has no margin left: the arm floats while held and any bias between command and arm drifts it, up to
+follow_max_offset.
 Released, the share's offset decays like the admittance's. diagnostics/follow_probe tries it on a held pose.
 """
 

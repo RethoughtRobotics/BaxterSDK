@@ -1,5 +1,6 @@
 """Two sliders for the follow share a of a running follow_probe (or teleop): steer_follow_arm (s0 to e1) and
-steer_follow_wrist (w0 to w2), 0 to 0.95. Follow is explained in inputs/steer.py.
+steer_follow_wrist (w0 to w2), from 0 (the arm holds the plan) to the node's max_follow (1: it floats while
+held). Follow is explained in inputs/steer.py.
 
     python -m baxter_teleop.diagnostics.follow_sliders            (sets /follow_probe)
     python -m baxter_teleop.diagnostics.follow_sliders --node /left_arm_ee_teleop
@@ -17,13 +18,12 @@ from rclpy.parameter import Parameter
 from rclpy.parameter_client import AsyncParameterClient
 
 SHARES = ('steer_follow_arm', 'steer_follow_wrist')
-LIMIT = 0.95  # inputs/steer.py: the follow loop is positive feedback, stable while a < 1
 SEND_AFTER = 150  # ms without a move before a value is sent
 SPIN_EVERY = 20  # ms between ROS spins from the Tk loop
 
 
 class Sliders:
-    def __init__(self, root, node, client):
+    def __init__(self, root, node, client, top):
         self.node, self.client, self.pending = node, client, {}
         self.confirmed = {name: tk.StringVar(value='?') for name in SHARES}
         for row, name in enumerate(SHARES):
@@ -34,7 +34,7 @@ class Sliders:
             scale = tk.Scale(
                 root,
                 from_=0.0,
-                to=LIMIT,
+                to=top,
                 resolution=0.01,
                 orient='horizontal',
                 length=480,
@@ -78,9 +78,12 @@ def main():
     client = AsyncParameterClient(node, args.node)
     if not client.wait_for_services(timeout_sec=5.0):
         raise SystemExit(f'{args.node} is not running')
+    described = client.describe_parameters([SHARES[0]])
+    rclpy.spin_until_future_complete(node, described, timeout_sec=5.0)
+    top = described.result().descriptors[0].floating_point_range[0].to_value
     root = tk.Tk()
     root.title(f'follow share a: {args.node}')
-    Sliders(root, node, client)
+    Sliders(root, node, client, top)
 
     def spin():
         rclpy.spin_once(node, timeout_sec=0)
