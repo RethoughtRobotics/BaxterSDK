@@ -11,10 +11,12 @@ While the cuff is held:
 Released: catch, then glide (Glide below). The target is moved to where the arm is, and K climbs
 back to 100 at CATCH_RAISE, fast: with no gap between target and arm the spring holds no energy to release, so a fast
 climb only stops the arm where it was let go, before the hand's vanished force (gravity-model error, the soft spring's
-pull) can swing it (the 16:20 release jerk). The target then glides back to the plan over `return_time`. In zero-g the
-target tracks the arm all along, and the release is the cuff's raw switch, not the debounced one: Baxter reads the switch
-itself and leaves its zero-g the instant the hand does, so any gap then between target and arm is a snap (the 16:23
-jerks, the wrist at 3.5 rad/s, were exactly that). The spring is never what brings the arm home:
+pull) can swing it (the 16:20 release jerk). The target then glides back to the plan over `return_time`. In zero-g
+nothing is sent (ReplayStream.paused): Baxter acts on commands even in its cuff zero-g, so a command left on the plan
+snaps the arm there on release (16:23, the wrist at 3.5 rad/s), and one built from the measured joints is positive
+feedback (16:39, a runaway to the wrist's limit). The release is the cuff's raw switch, as Baxter's own: on it the
+stream resumes from the arm's pose and the glide starts there. The measured pose seeds the target once, at release,
+and is never fed back. The spring is never what brings the arm home:
 on a low K it swung back and overshot, more the slower K rose (2026-12-15 16:16), and a fast rise from far away
 snapped (0.8 s felt rushed). Both limits are measured (follow_probe
 stiffness tests, 2026-12-15):
@@ -61,16 +63,17 @@ GLIDE_RATE = 1.0  # rad/s, per joint: the fastest the target glides home
 
 
 class Glide:
-    """The target's offset from the plan, added to every setpoint: tracks the arm, or glides home, never fed back."""
+    """The target's offset from the plan, added to every setpoint: seeded at release, then gliding home."""
 
     def __init__(self):
         self.offset = np.zeros(7)
 
-    def step(self, dt, q, q_plan, tracking, return_time):
-        """Tracking, the offset is where the arm is; otherwise it decays to 0 with time constant `return_time`."""
-        if tracking:
-            self.offset = np.clip(np.asarray(q, float) - q_plan, -GLIDE_MAX, GLIDE_MAX)
-        else:
-            change = -self.offset * dt / (dt + return_time)
-            self.offset = self.offset + np.clip(change, -GLIDE_RATE * dt, GLIDE_RATE * dt)
+    def seed(self, q, q_plan):
+        """Start the glide from the pose q: the target is where the arm is."""
+        self.offset = np.clip(np.asarray(q, float) - q_plan, -GLIDE_MAX, GLIDE_MAX)
+
+    def step(self, dt, return_time):
+        """The offset one period on: it decays to 0 with time constant `return_time`, at most GLIDE_RATE."""
+        change = -self.offset * dt / (dt + return_time)
+        self.offset = self.offset + np.clip(change, -GLIDE_RATE * dt, GLIDE_RATE * dt)
         return self.offset

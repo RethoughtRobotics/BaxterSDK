@@ -251,9 +251,15 @@ def main():
                 steer.follow.share[:], steer.follow.feedforward = 0.0, 0.0
                 zero_g_mode = authority.law.share >= 1.0
                 hold = steer.active and (steer.cuff.closed if zero_g_mode else steer.held)
-                if was_held and not hold:  # let go: the target starts where the arm is, then glides home
-                    glide.step(dt, steer.q_measured, pose.q, True, authority.law.return_time)
-                glide.step(dt, steer.q_measured, pose.q, hold and zero_g_mode, authority.law.return_time)
+                in_zero_g = hold and zero_g_mode
+                if in_zero_g:  # Baxter's zero-g alone: nothing sent, nothing fed back
+                    stream.paused = True
+                elif stream.paused:  # out of zero-g: resume from the arm's pose and glide home from there
+                    glide.seed(steer.q_measured, pose.q)
+                    stream.resume(steer.q_measured)
+                elif was_held and not hold:  # let go in the stiffness band: catch where the arm is, glide home
+                    glide.seed(steer.q_measured, pose.q)
+                glide.step(dt, authority.law.return_time)
                 was_held = hold
                 stiffness, steer.allow_zero_g = authority.step(dt, steer.q_measured, hold)
                 a = authority.law.share if hold else 0.0

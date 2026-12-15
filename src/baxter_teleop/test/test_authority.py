@@ -51,12 +51,27 @@ def test_a_fast_joint_in_zero_g_is_left_alone():
     assert authority.step(DT, True, 5.0) == (pytest.approx(FLOOR), True)
 
 
-def test_the_glide_tracks_the_arm_then_returns_home_smoothly():
+def test_the_glide_starts_at_the_arm_then_returns_home_smoothly():
     glide, plan, q = Glide(), np.zeros(7), np.full(7, 0.3)
-    assert np.allclose(glide.step(DT, q, plan, True, 1.5), 0.3)
+    glide.seed(q, plan)
+    assert np.allclose(glide.offset, 0.3)
     previous = glide.offset.copy()
     for _ in range(int(1.5 / DT)):
-        offset = glide.step(DT, q, plan, False, 1.5)
+        offset = glide.step(DT, 1.5)
         assert np.all(np.abs(offset - previous) <= GLIDE_RATE * DT + 1e-12)
         previous = offset.copy()
     assert offset[0] == pytest.approx(0.3 * np.exp(-1), abs=0.01)
+
+
+def test_a_paused_stream_sends_nothing_and_resumes_from_the_arm():
+    from baxter_teleop.outputs.replay_stream import ReplayStream
+
+    sent = []
+    stream = ReplayStream(sent.append, lambda: 0.0)
+    stream.play(lambda t: (np.zeros(7), np.zeros(7), np.zeros(7)), 0.0)
+    stream.paused = True
+    assert stream.tick() is None and not sent
+    arm = np.full(7, 0.5)  # inside every joint limit
+    stream.resume(arm)
+    stream.offset = lambda dt, q: (arm - q, np.zeros(7))  # the glide seeded at the arm
+    assert np.allclose(stream.tick().position, arm)
