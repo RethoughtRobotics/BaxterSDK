@@ -1,0 +1,117 @@
+"""Live plot of each arm's cuff corrections during a policy rollout: when the hand holds the arm
+(/kinesthetic/{arm}/active) and how far it takes the TCP from the plan (/kinesthetic/{arm}/offset, linear x y z),
+as recap plots them from a bag afterwards.
+
+    python -m baxter_teleop.diagnostics.correction_plot              (both arms, the last 20 s)
+    python -m baxter_teleop.diagnostics.correction_plot --arm left --window 30
+
+A matplotlib window on Tk (X11, no OpenGL).
+"""
+
+import argparse
+import collections
+import threading
+import time
+
+import matplotlib
+
+matplotlib.use('TkAgg')
+import matplotlib.pyplot as plt  # noqa: E402
+import rclpy  # noqa: E402
+from geometry_msgs.msg import TwistStamped  # noqa: E402
+from matplotlib.animation import FuncAnimation  # noqa: E402
+from rclpy.node import Node  # noqa: E402
+from std_msgs.msg import Bool  # noqa: E402
+
+REFRESH = 100  # ms between redraws
+COLORS = {'x': '#1f5fd6', 'y': '#e8452c', 'z': '#10b981'}
+
+
+class Corrections:
+    """The last `window` seconds of one arm's correction topics, filled from ROS callbacks."""
+
+    def __init__(self, node, arm, window, start):
+        self.window, self.start, self.lock = window, start, threading.Lock()
+        self.active = collections.deque()
+        self.offset = collections.deque()
+        node.create_subscription(Bool, f'/kinesthetic/{arm}/active', self._on_active, 10)
+        node.create_subscription(TwistStamped, f'/kinesthetic/{arm}/offset', self._on_offset, 10)
+
+    def _append(self, samples, value):
+        now = time.monotonic() - self.start
+        with self.lock:
+            samples.append((now, value))
+            while samples and samples[0][0] < now - self.window:
+                samples.popleft()
+
+    def _on_active(self, msg):
+        self._append(self.active, float(msg.data))
+
+    def _on_offset(self, msg):
+        v = msg.twist.linear
+        self._append(self.offset, (v.x, v.y, v.z))
+
+    def snapshot(self):
+        with self.lock:
+            return list(self.active), list(self.offset)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--arm', choices=('left', 'right', 'both'), default='both')
+    p.add_argument('--window', type=float, default=20.0, help='s of history shown')
+    args = p.parse_args()
+    arms = ('left', 'right') if args.arm == 'both' else (args.arm,)
+    rclpy.init()
+    node = Node('correction_plot')
+    start = time.monotonic()
+    data = {arm: Corrections(node, arm, args.window, start) for arm in arms}
+    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+
+    fig, axes = plt.subplots(
+        2, len(arms), squeeze=False, sharex='col', figsize=(6 * len(arms), 5), gridspec_kw={'height_ratios': [1, 2]}
+    )
+    lines = {}
+    for col, arm in enumerate(arms):
+        top, bottom = axes[0, col], axes[1, col]
+        top.set_title(f'/kinesthetic/{arm}/active', loc='left', fontsize=10)
+        top.set_ylim(-0.1, 1.1)
+        top.set_ylabel('held')
+        bottom.set_title(f'/kinesthetic/{arm}/offset (linear)', loc='left', fontsize=10)
+        bottom.set_ylabel('x, y, z [m]')
+        bottom.set_xlabel('time [s]')
+        lines[arm] = (
+            top.plot([], [], drawstyle='steps-post', color=COLORS['x'])[0],
+            [bottom.plot([], [], color=c, label=k)[0] for k, c in COLORS.items()],
+        )
+        bottom.legend(loc='upper left', fontsize=8, frameon=False, ncol=3)
+        for ax in (top, bottom):
+            ax.grid(True, color='#e5e5e5')
+    fig.tight_layout()
+
+    def redraw(_):
+        now = time.monotonic() - start
+        for col, arm in enumerate(arms):
+            active, offset = data[arm].snapshot()
+            held, xyz = lines[arm]
+            if active:
+                t, v = zip(*active)
+                held.set_data(t + (now,), v + (v[-1],))
+            if offset:
+                t, v = zip(*offset)
+                for i, line in enumerate(xyz):
+                    line.set_data(t, [s[i] for s in v])
+                bottom = axes[1, col]
+                bottom.relim()
+                bottom.autoscale_view(scalex=False)
+            axes[0, col].set_xlim(max(0.0, now - args.window), max(now, args.window))
+        return []
+
+    animation = FuncAnimation(fig, redraw, interval=REFRESH, cache_frame_data=False)  # noqa: F841
+    plt.show()
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

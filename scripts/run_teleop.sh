@@ -18,7 +18,8 @@
 #   --steer, --no-steer      cuff steering on or off with any policy mode (on by default with --policy)
 #   --stiffness              cuff steering by stiffness instead (baxter_teleop/inputs/stiffness.py): held, the arm
 #                            softens on the policy's plan by the teleop node's stiffness slider (0 stiff, 1 zero-g);
-#                            sliders (both arms together): python -m baxter_teleop.diagnostics.cuff_sliders
+#                            sliders (both arms together): python -m baxter_teleop.diagnostics.cuff_sliders;
+#                            live corrections plot: python -m baxter_teleop.diagnostics.correction_plot
 #   --policy-target          follow the policy's TCP target stream as a VR controller (servo and IK):
 #                            for policies trained on teleop goals, which that servo was chasing
 #   --takeover [nudge]       with --policy-target: touch your controller's trackpad to drive the arm
