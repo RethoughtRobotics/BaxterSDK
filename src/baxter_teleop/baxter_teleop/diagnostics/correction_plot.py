@@ -1,6 +1,7 @@
-"""Live plot of each arm's cuff corrections during a policy rollout: when the hand holds the arm
-(/kinesthetic/{arm}/active) and how far it takes the TCP from the plan (/kinesthetic/{arm}/offset, linear x y z),
-as recap plots them from a bag afterwards.
+"""Live plot of each arm's cuff corrections during a policy rollout, as recap plots them from a bag afterwards. Top:
+the policy engaged (/policy/both/engaged), the cuff squeezed (its switch, any squeeze, zero-g included), and the
+squeeze steering the playing plan (/kinesthetic/{arm}/active). Bottom: how far that takes the TCP from the plan
+(/kinesthetic/{arm}/offset, linear x y z).
 
     python -m baxter_teleop.diagnostics.correction_plot              (both arms, the last 20 s)
     python -m baxter_teleop.diagnostics.correction_plot --arm left --window 30
@@ -18,6 +19,7 @@ import matplotlib
 matplotlib.use('TkAgg')
 import matplotlib.pyplot as plt  # noqa: E402
 import rclpy  # noqa: E402
+from baxter_core_msgs.msg import DigitalIOState  # noqa: E402
 from geometry_msgs.msg import TwistStamped  # noqa: E402
 from matplotlib.animation import FuncAnimation  # noqa: E402
 from rclpy.node import Node  # noqa: E402
@@ -25,6 +27,7 @@ from std_msgs.msg import Bool  # noqa: E402
 
 REFRESH = 100  # ms between redraws
 COLORS = {'x': '#1f5fd6', 'y': '#e8452c', 'z': '#10b981'}
+FLAGS = {'policy engaged': '#9ca3af', 'cuff squeezed': '#e8452c', 'steering': '#1f5fd6'}  # drawn in this order
 
 
 class Corrections:
@@ -32,9 +35,12 @@ class Corrections:
 
     def __init__(self, node, arm, window, start):
         self.window, self.start, self.lock = window, start, threading.Lock()
-        self.active = collections.deque()
+        self.flags = {name: collections.deque() for name in FLAGS}
         self.offset = collections.deque()
-        node.create_subscription(Bool, f'/kinesthetic/{arm}/active', self._on_active, 10)
+        node.create_subscription(Bool, '/policy/both/engaged', lambda m: self._flag('policy engaged', m.data), 10)
+        cuff = f'/robot/digital_io/{arm}_lower_cuff/state'
+        node.create_subscription(DigitalIOState, cuff, lambda m: self._flag('cuff squeezed', m.state), 10)
+        node.create_subscription(Bool, f'/kinesthetic/{arm}/active', lambda m: self._flag('steering', m.data), 10)
         node.create_subscription(TwistStamped, f'/kinesthetic/{arm}/offset', self._on_offset, 10)
 
     def _append(self, samples, value):
@@ -44,8 +50,8 @@ class Corrections:
             while samples and samples[0][0] < now - self.window:
                 samples.popleft()
 
-    def _on_active(self, msg):
-        self._append(self.active, float(msg.data))
+    def _flag(self, name, value):
+        self._append(self.flags[name], float(bool(value)))
 
     def _on_offset(self, msg):
         v = msg.twist.linear
@@ -53,7 +59,7 @@ class Corrections:
 
     def snapshot(self):
         with self.lock:
-            return list(self.active), list(self.offset)
+            return {name: list(samples) for name, samples in self.flags.items()}, list(self.offset)
 
 
 def main():
@@ -74,16 +80,20 @@ def main():
     lines = {}
     for col, arm in enumerate(arms):
         top, bottom = axes[0, col], axes[1, col]
-        top.set_title(f'/kinesthetic/{arm}/active', loc='left', fontsize=10)
-        top.set_ylim(-0.1, 1.1)
-        top.set_ylabel('held')
+        top.set_title(f'{arm} arm', loc='left', fontsize=10)
+        top.set_ylim(-0.1, 1.25)
+        top.set_yticks([0, 1])
         bottom.set_title(f'/kinesthetic/{arm}/offset (linear)', loc='left', fontsize=10)
         bottom.set_ylabel('x, y, z [m]')
         bottom.set_xlabel('time [s]')
         lines[arm] = (
-            top.plot([], [], drawstyle='steps-post', color=COLORS['x'])[0],
+            {
+                name: top.plot([], [], drawstyle='steps-post', color=c, lw=lw, label=name)[0]
+                for (name, c), lw in zip(FLAGS.items(), (4, 2, 1.5))
+            },
             [bottom.plot([], [], color=c, label=k)[0] for k, c in COLORS.items()],
         )
+        top.legend(loc='upper left', fontsize=8, frameon=False, ncol=3)
         bottom.legend(loc='upper left', fontsize=8, frameon=False, ncol=3)
         for ax in (top, bottom):
             ax.grid(True, color='#e5e5e5')
@@ -92,11 +102,12 @@ def main():
     def redraw(_):
         now = time.monotonic() - start
         for col, arm in enumerate(arms):
-            active, offset = data[arm].snapshot()
-            held, xyz = lines[arm]
-            if active:
-                t, v = zip(*active)
-                held.set_data(t + (now,), v + (v[-1],))
+            flags, offset = data[arm].snapshot()
+            flag_lines, xyz = lines[arm]
+            for name, samples in flags.items():
+                if samples:
+                    t, v = zip(*samples)
+                    flag_lines[name].set_data(t + (now,), v + (v[-1],))
             if offset:
                 t, v = zip(*offset)
                 for i, line in enumerate(xyz):
