@@ -48,7 +48,7 @@ from std_msgs.msg import Float64, UInt32
 
 import baxter_interface
 
-from ..inputs.authority import FULL, Authority
+from ..inputs.authority import FULL, Authority, Glide
 from ..inputs.cuff import Cuff
 from ..inputs.steer import CuffSteer, deadzone
 from ..outputs.raw_position import JointCommandPublisher
@@ -61,7 +61,6 @@ CHASE_DEADZONE = np.array(STEER['chase_deadzone'], float)
 CHASE = {'chase_gain_arm': slice(0, 4), 'chase_gain_wrist': slice(4, 7)}  # 1/s, live parameters
 WRIST_RATIO = float(STEER['chase_gain_wrist']) / float(STEER['chase_gain_arm'])
 SPIN_WAIT = 0.1  # s, of the executor's own thread
-GLIDE_MAX = 1.5  # rad, per joint: the farthest from the plan a let-go arm's target starts (--authority)
 
 
 class Pose:
@@ -188,6 +187,14 @@ def main():
     clock = lambda: node.get_clock().now().nanoseconds * 1e-9  # noqa: E731
     stream = ReplayStream(JointCommandPublisher(node, args.arm, names, limb.joint_names()), clock)
     steer = stream.offset = CuffSteer(node, args.arm, Cuff(node, args.arm), stream)
+    glide = Glide()
+    if args.authority:  # the setpoint is the plan plus the steer's offset plus the glide's
+
+        def with_glide(dt, q_plan):
+            added, rate = steer(dt, q_plan)
+            return added + glide.offset, rate
+
+        stream.offset = with_glide
     authority = AuthorityOutput(node, args.arm) if args.authority else None
     if args.no_trip or args.authority:  # a softened arm leaves its setpoints by design
         steer.max_error = np.inf
@@ -232,13 +239,14 @@ def main():
             dt, last = time.monotonic() - last, time.monotonic()
             if authority:  # the follow loop stays off whatever its parameters say: on a low K it ran away
                 steer.follow.share[:], steer.follow.feedforward = 0.0, 0.0
-                if was_held and not steer.held:  # let go: the target starts where the arm is and glides to the plan
-                    steer.follow.max_offset = GLIDE_MAX
-                    steer.follow.decay = authority.law.return_time
-                    steer.follow.offset = np.clip(steer.q_measured - pose.q, -GLIDE_MAX, GLIDE_MAX)
-                was_held = steer.held
-                stiffness, steer.allow_zero_g = authority.step(dt, steer.q_measured, steer.held)
-                a = authority.law.share if steer.held else 0.0
+                zero_g_mode = authority.law.share >= 1.0
+                hold = steer.active and (steer.cuff.closed if zero_g_mode else steer.held)
+                if was_held and not hold:  # let go: the target starts where the arm is, then glides home
+                    glide.step(dt, steer.q_measured, pose.q, True, authority.law.return_time)
+                glide.step(dt, steer.q_measured, pose.q, hold and zero_g_mode, authority.law.return_time)
+                was_held = hold
+                stiffness, steer.allow_zero_g = authority.step(dt, steer.q_measured, hold)
+                a = authority.law.share if hold else 0.0
             else:
                 a, stiffness = 0.0, FULL
             if args.chase is not None:

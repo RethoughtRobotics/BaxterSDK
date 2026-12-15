@@ -1,8 +1,9 @@
 """inputs/authority.py: one slider from a stiff arm to zero-g."""
 
+import numpy as np
 import pytest
 
-from baxter_teleop.inputs.authority import CATCH_RAISE, FLOOR, FULL, MAX_RAISE, MAX_SPEED, Authority
+from baxter_teleop.inputs.authority import CATCH_RAISE, FLOOR, FULL, GLIDE_RATE, MAX_RAISE, MAX_SPEED, Authority, Glide
 
 DT = 0.005
 
@@ -48,3 +49,14 @@ def test_a_fast_joint_in_zero_g_is_left_alone():
     authority = Authority(1.0)
     run(authority, 0.1)
     assert authority.step(DT, True, 5.0) == (pytest.approx(FLOOR), True)
+
+
+def test_the_glide_tracks_the_arm_then_returns_home_smoothly():
+    glide, plan, q = Glide(), np.zeros(7), np.full(7, 0.3)
+    assert np.allclose(glide.step(DT, q, plan, True, 1.5), 0.3)
+    previous = glide.offset.copy()
+    for _ in range(int(1.5 / DT)):
+        offset = glide.step(DT, q, plan, False, 1.5)
+        assert np.all(np.abs(offset - previous) <= GLIDE_RATE * DT + 1e-12)
+        previous = offset.copy()
+    assert offset[0] == pytest.approx(0.3 * np.exp(-1), abs=0.01)
