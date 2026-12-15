@@ -7,7 +7,7 @@ import pytest
 from std_msgs.msg import Header
 
 from baxter_teleop.diagnostics.cuff_probe import verdict
-from baxter_teleop.inputs.steer import Admittance, CuffSteer, Follow, deadzone
+from baxter_teleop.inputs.steer import FOLLOW_LOOP, Admittance, CuffSteer, Follow, deadzone
 from baxter_teleop.outputs.replay_stream import ReplayStream
 from baxter_teleop.settings import LIMITS, STEER, joint_names
 from baxter_teleop.teleop import ESC, Teleop
@@ -264,12 +264,12 @@ def test_following_divides_the_stiffness_by_what_it_leaves(share):
     f, k, torque, plan = follow(share), 120.0, 6.0, np.zeros(7)
     q = plan.copy()
     for _ in range(20000):
-        q = plan + f.step(DT, plan, q, True) + torque / k
+        q = plan + f.step(DT, plan, q, True)[0] + torque / k
     assert q[0] == pytest.approx(torque / (k * (1 - share)), rel=1e-3)
 
 
 def test_a_share_of_zero_is_the_plain_position_hold():
-    assert not follow(0.0).step(DT, np.zeros(7), np.full(7, 0.3), True).any()
+    assert not follow(0.0).step(DT, np.zeros(7), np.full(7, 0.3), True)[0].any()
 
 
 def test_following_sets_each_joint_apart():
@@ -277,6 +277,24 @@ def test_following_sets_each_joint_apart():
     node.on_parameters([types.SimpleNamespace(name='steer_follow_wrist', value=0.8)])
     arm = STEER['follow']
     assert np.array_equal(s.follow.share, [arm, arm, arm, arm, 0.8, 0.8, 0.8])
+
+
+def test_feedforward_sends_the_offsets_own_rate():
+    """Off by default (no velocity goes out); at 1 the setpoint velocity is the offset's change per period."""
+    plan, q = np.zeros(7), np.full(7, 0.2)
+    assert not follow().step(DT, plan, q, True)[1].any()
+    f = follow()
+    f.feedforward = 1.0
+    before = f.offset.copy()
+    offset, rate = f.step(DT, plan, q, True)
+    assert np.allclose(rate, (offset - before) / DT)
+
+
+def test_the_follow_loop_settings_are_live():
+    node, _, _, s = steer()
+    for name, (attribute, low, high) in FOLLOW_LOOP.items():
+        node.on_parameters([types.SimpleNamespace(name=name, value=high)])
+        assert getattr(s.follow, attribute) == high
 
 
 def test_a_released_cuff_lets_the_followed_offset_decay():
@@ -291,7 +309,7 @@ def test_the_followed_offset_is_bounded():
     f = follow(0.9, max_rate=1.0, max_offset=0.6)
     last = np.zeros(7)
     for _ in range(2000):
-        now = f.step(DT, np.zeros(7), np.full(7, 5.0), True).copy()
+        now = f.step(DT, np.zeros(7), np.full(7, 5.0), True)[0].copy()
         assert np.abs(now - last).max() <= 1.0 * DT + 1e-12
         last = now
     assert np.abs(last).max() == pytest.approx(0.6)
