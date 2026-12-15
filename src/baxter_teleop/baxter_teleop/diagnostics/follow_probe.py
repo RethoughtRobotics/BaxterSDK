@@ -142,6 +142,21 @@ class AuthorityOutput:
             self.stiffness.publish(UInt32(data=FULL))
 
 
+class GlidedSteer:
+    """The stream's offset with --authority: the steer's (follow held off) plus the glide's."""
+
+    def __init__(self, steer, glide):
+        self.steer, self.glide = steer, glide
+
+    def __call__(self, dt, q_plan):
+        added, rate = self.steer(dt, q_plan)
+        return added + self.glide.offset, rate
+
+    def reset(self):
+        self.steer.reset()
+        self.glide.offset = np.zeros(7)
+
+
 def electric_gripper(node, arm):
     """The arm's electric gripper, calibrated and at the teleop's speed, or None (none fitted, or another type)."""
     try:
@@ -189,12 +204,7 @@ def main():
     steer = stream.offset = CuffSteer(node, args.arm, Cuff(node, args.arm), stream)
     glide = Glide()
     if args.authority:  # the setpoint is the plan plus the steer's offset plus the glide's
-
-        def with_glide(dt, q_plan):
-            added, rate = steer(dt, q_plan)
-            return added + glide.offset, rate
-
-        stream.offset = with_glide
+        stream.offset = GlidedSteer(steer, glide)
     authority = AuthorityOutput(node, args.arm) if args.authority else None
     if args.no_trip or args.authority:  # a softened arm leaves its setpoints by design
         steer.max_error = np.inf
