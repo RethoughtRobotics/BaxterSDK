@@ -38,6 +38,12 @@ softness of 2 steers twice as fast for the same push. Sliders on them, with the 
 Each change is logged, and /teleop/{arm}/steer_state records the admittance: position the total offset,
 velocity the admittance's rate, effort the torque of the hand.
 
+steer_human (0 to 1, live) moves authority to the hand while it holds the cuff, without touching the damping that
+sets stability. It stretches the leak while held, decay / (1 - human), no leak at 1, so on an absolute policy the leak
+stops being a spring back to the plan (damping / decay, about 535 N m/rad at softness 1); released, the leak is as
+ever and the offset still decays home. And it raises max_rate and max_offset by up to 2x, so the hand can take the arm
+somewhere. A leak only drains energy and a cap only bounds, so neither can make the loop active.
+
 Softness moves only the small part of what the hand feels: Baxter's position hold is a spring of about
 120 N m/rad on s0 to e1 and 17 to 66 on the wrist, and it cannot be changed in this mode. Following takes
 that spring out instead. While held, the setpoint takes on a share `a` of the arm's distance from the plan:
@@ -162,6 +168,12 @@ class CuffSteer:
         self.tripped, self.contact = False, False
         self._names = joint_names(arm)
         self._damping = self.admittance.damping.copy()
+        self._decay, self._max_rate, self._max_offset = (
+            self.admittance.decay,
+            self.admittance.max_rate,
+            STEER['max_offset'],
+        )
+        self.human = 0.0  # steer_human
         self._now = lambda: node.get_clock().now().nanoseconds * 1e-9
         ns = f'/robot/limb/{arm}/'
         self._suppress = node.create_publisher(Empty, ns + 'suppress_cuff_interaction', 1)
@@ -183,6 +195,8 @@ class CuffSteer:
             span = FloatingPointRange(from_value=low, to_value=high, step=0.0)
             value = float(getattr(self.follow, attribute))
             node.declare_parameter(name, value, ParameterDescriptor(floating_point_range=[span]))
+        human = FloatingPointRange(from_value=0.0, to_value=1.0, step=0.0)
+        node.declare_parameter('steer_human', 0.0, ParameterDescriptor(floating_point_range=[human]))
         node.add_on_set_parameters_callback(self._on_parameters)
 
     @property
@@ -216,7 +230,11 @@ class CuffSteer:
 
     def __call__(self, dt, q_plan):
         """(offset, rate) one period on: the admittance's, plus the follow loop's (its rate only with feedforward)."""
-        added, rate = self.admittance.step(dt, self.held)
+        held, a = self.held, self.admittance
+        a.decay = self._decay / (1.0 - self.human) if held and self.human < 1.0 else (np.inf if held else self._decay)
+        a.max_rate = self._max_rate * (1.0 + self.human)
+        a.max_offset = max(self._max_offset * (1.0 + self.human), float(np.abs(a.offset).max()))  # never a step down
+        added, rate = a.step(dt, held)
         follow, follow_rate = self.follow.step(dt, q_plan, self.q_measured, self.held)
         added, rate = added + follow, rate + follow_rate
         self._added = (np.array(q_plan, float), added)  # replaced whole: read from the teleop's thread
@@ -249,6 +267,9 @@ class CuffSteer:
             elif parameter.name in FOLLOW_LOOP:
                 setattr(self.follow, FOLLOW_LOOP[parameter.name][0], float(parameter.value))
                 self.node.get_logger().info(f'{parameter.name} {parameter.value:.2f}')
+            elif parameter.name == 'steer_human':
+                self.human = float(parameter.value)
+                self.node.get_logger().info(f'steer_human {parameter.value:.2f}')
             elif parameter.name in SOFTNESS:
                 joints = SOFTNESS[parameter.name]
                 damping = self.admittance.damping.copy()

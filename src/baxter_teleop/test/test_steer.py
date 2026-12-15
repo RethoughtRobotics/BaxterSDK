@@ -436,3 +436,24 @@ def test_a_squeeze_without_steering_lets_go_of_the_plan(monkeypatch):
     monkeypatch.setattr('baxter_teleop.teleop.rclpy.ok', lambda: True)
     assert Loop(None).run() == ['reset']
     assert Loop(False).run() == ['reset']
+
+
+def test_steer_human_at_one_holds_the_hands_offset_while_held_and_lets_it_go_home_on_release():
+    _, cuff, _, s = steer(squeezed=True)
+    s.human = 1.0
+    s.admittance.offset[:] = 0.2
+    for _ in range(200):  # 1 s held, no push: no leak back to the plan
+        offset = s(DT, np.zeros(7))[0]
+    assert np.allclose(offset, 0.2)
+    cuff.squeezed = False
+    for _ in range(200):
+        offset = s(DT, np.zeros(7))[0]
+    assert np.all(offset < 0.2 * np.exp(-1.0 / STEER['decay']) * 1.05)  # released, the leak as ever
+
+
+def test_lowering_steer_human_never_steps_the_offset():
+    _, _, _, s = steer(squeezed=True)
+    s.human = 1.0
+    s.admittance.offset[:] = 0.5  # beyond the base cap, inside the raised one
+    s.human = 0.0
+    assert np.allclose(s(DT, np.zeros(7))[0], 0.5, atol=0.01)

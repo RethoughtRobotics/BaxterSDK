@@ -1,6 +1,7 @@
 """Sliders for a running teleop's cuff steering: with --stiffness its stiffness and return_time (inputs/stiffness.py)
 and a STOP button that sets stiffness 0 (the arm stiff on the plan); with --steer its follow loop (inputs/steer.py):
 
+    steer_human                            0 to 1: authority to the held cuff (no leak back to the plan at 1)
     steer_softness_arm, steer_softness_wrist   1 to 2: how fast the residual offset yields to a push
     steer_follow_arm, steer_follow_wrist   share a: 0 the arm holds the plan, 1 it floats while held
     steer_follow_cutoff                    Hz: how fast the setpoint catches up with the arm (less drag, more buzz)
@@ -27,6 +28,7 @@ from rclpy.parameter import Parameter
 from rclpy.parameter_client import AsyncParameterClient
 
 NAMES = (
+    'steer_human',
     'steer_softness_arm',
     'steer_softness_wrist',
     'steer_follow_arm',
