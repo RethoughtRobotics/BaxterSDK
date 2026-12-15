@@ -150,3 +150,25 @@ def test_the_glide_alone_decays_with_return_time():
     for _ in range(round(2.0 / DT)):
         glide.step(DT, 2.0)
     assert glide.offset[0] == pytest.approx(0.1 * np.exp(-1), abs=0.005)
+
+
+def test_held_the_arm_sees_only_one_minus_the_slider_of_the_policys_motion():
+    _, _, _, s, measure = cuff_stiffness(0.9)
+    measure(np.zeros(7))
+    s(DT, np.zeros(7))  # the grab, the plan at 0
+    plan = np.full(7, 0.5)  # the plan moves at once: the share holds from the grab, no ramp
+    setpoint = plan + s(DT, plan)[0]
+    assert np.allclose(setpoint, 0.1 * 0.5)
+
+
+def test_a_slider_change_while_held_never_steps_the_setpoint():
+    _, _, _, s, measure = cuff_stiffness(0.0)
+    measure(np.zeros(7))
+    plan = np.full(7, 0.5)
+    s(DT, np.zeros(7))  # grabbed with the plan at 0
+    previous = plan + s(DT, plan)[0]
+    s.share = 1 - 1e-9
+    for _ in range(50):
+        setpoint = plan + s(DT, plan)[0]
+        assert np.all(np.abs(setpoint - previous) <= 0.5 * 1.0 * DT + 1e-9)
+        previous = setpoint

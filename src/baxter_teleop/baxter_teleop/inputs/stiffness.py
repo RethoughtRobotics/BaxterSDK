@@ -3,11 +3,13 @@
 
 Baxter holds each commanded angle like a spring, torque = K (setpoint - angle), and scales K on
 /robot/limb/<arm>/command_stiffness (std_msgs/UInt32, %; undocumented, read by InteractionReflexController in the
-robot's 100 Hz loop). While the cuff is held the policy plays on at full speed, and the setpoint is the plan plus
-the hand's residual:
+robot's 100 Hz loop). While the cuff is held the policy plans on at full speed, and the slider s sets how much of
+its motion reaches the arm, plus the hand's residual:
 
-    stiffness < 1   K = 100 - (100 - FLOOR) stiffness  %, Baxter's cuff zero-g suppressed, and
-                    setpoint = plan + offset,   offset' = dz(tau_hand) / D,   D = steer's damping / MAX_SOFTNESS * K / 100
+    stiffness < 1   K = 100 - (100 - FLOOR) s  %, Baxter's cuff zero-g suppressed, and
+                    setpoint = grab + (1 - s) (plan - grab) + offset
+                    grab: the plan when the hand took the arm;  offset' = dz(tau_hand) / D,
+                    D = steer's damping / MAX_SOFTNESS * K / 100
     stiffness = 1   Baxter's own zero-g: `live` is False, so the teleop treats the squeeze as any other, holds
                     the arm, streams nothing, and re-anchors the policy where the hand leaves the arm
 
@@ -27,6 +29,10 @@ while K climbs back to 100 at MAX_RAISE. Measured on the left arm (FinalProject/
   setpoint built from it leads a moving arm once its lag is taken out, and that is negative damping (a held arm ran
   away exponentially, crate run 2026-12-15 17:33). No leak while held: on an absolute plan a leak is a spring back to
   the plan, the pull this removes.
+- The share of the policy's motion: with the setpoint on the full plan, the plan outran the residual (rate-capped
+  for stability) and stretched even the 20 % spring 100 to 250 mrad, 4 to 12 N m in the hand (crate run 17:45). At
+  s the arm sees 1 - s of the plan's motion since the grab, so the pull is about K (1 - s) times that motion. The
+  policy itself is not slowed: it plans and is recorded as ever. Changes of s while held move at SHARE_RATE.
 - The glide: a setpoint left on the plan swings the softened arm back and past it. The measured pose seeds it once.
 While held, Baxter's contact safety and collision avoidance are suppressed too: a soft arm pushed by hand reads as a
 collision, and avoidance pushes the arm off where the hand takes it (the two arms work close in the crate task).
@@ -47,6 +53,7 @@ MAX_RAISE = 115.0  # %/s: FLOOR to FULL in 0.7 s
 GLIDE_RATE = 1.0  # rad/s per joint: the fastest the setpoint glides home
 PERIOD = 0.02  # s, of the stiffness and suppress messages (Baxter's suppress topics need more than 5 Hz)
 RETURN_TIME = 1.5  # s, the slider's start
+SHARE_RATE = 1.0  # 1/s: the fastest the held arm's share of the policy's motion changes (no step from the slider)
 
 
 def stiffness_percent(share):
@@ -77,6 +84,7 @@ class CuffStiffness:
         self.node, self.cuff, self.stream = node, cuff, stream
         self.glide, self.stiffness = Glide(), FULL
         self.q_measured, self._plan, self._was_held = None, None, False
+        self._grab, self._held_share = None, 0.0  # the plan at the grab, the slider as the held arm follows it
         self.residual = Admittance(**{
             **{k: STEER[k] for k in ('damping', 'deadband', 'cutoff', 'max_rate', 'max_offset')},
             'decay': float('inf'),
@@ -119,12 +127,17 @@ class CuffStiffness:
         if self._was_held and not held and self.q_measured is not None:
             self.glide.seed(self.q_measured, q_plan)
             self.residual.offset[:] = 0.0
+        if held and not self._was_held:  # nothing withheld yet at the grab, so the share starts at the slider
+            self._grab, self._held_share = np.array(q_plan, float), min(max(self.share, 0.0), 1.0)
         self._was_held = held
         self._plan = np.array(q_plan, float)  # read from the teleop's thread for tcp_offset
         if not held:
             return self.glide.step(dt, self.return_time).copy(), np.zeros(7)
+        share = min(max(self.share, 0.0), 1.0)
+        self._held_share += np.clip(share - self._held_share, -SHARE_RATE * dt, SHARE_RATE * dt)
         self.residual.damping = self._damping * self.stiffness / FULL
-        return self.residual.step(dt, True)[0].copy(), np.zeros(7)
+        withheld = self._held_share * (self._plan - self._grab)  # the policy's motion kept from the arm
+        return self.residual.step(dt, True)[0] - withheld, np.zeros(7)
 
     def tcp_offset(self, tcp):
         """The correction as a TCP offset (6,), in a VR nudge's format, from the plan's TCP: held, to the arm's
