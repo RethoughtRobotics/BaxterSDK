@@ -21,9 +21,8 @@ while K climbs back to 100 at MAX_RAISE. Measured on the left arm (FinalProject/
 - The reach: K alone cannot make the arm light. Its floor is 20 %, and a plan that moves far (the crate) stretches
   even that spring hard. Clipped, the setpoint is never further than `reach` from the arm, so the policy's pull on
   each joint is at most K reach, whatever the plan does: a bound, not a tuning. It follows the arm only beyond
-  `reach`, by the measured joints led by LEAD of their velocity (the measurement's age): a lagging copy left the
-  setpoint 2 to 3 reaches behind a moving arm (a 5 Hz low-pass, 38 to 84 mrad at reach 27), dragging on every move.
-  The share-1 follow loop that ran the wrist to its limit fed back the whole measurement, with no bound.
+  `reach`, by the measurement low-passed at Q_CUTOFF, whose lag acts as damping; the share-1 follow loop that ran
+  the wrist to its limit fed back the whole measurement, with its rate as feedforward and no bound.
 - The glide: a setpoint left on the plan swings the softened arm back and past it. The measured pose seeds it once.
 While held, Baxter's contact safety and collision avoidance are suppressed too: a soft arm pushed by hand reads as a
 collision, and avoidance pushes the arm off where the hand takes it (the two arms work close in the crate task).
@@ -44,7 +43,7 @@ GLIDE_RATE = 1.0  # rad/s per joint: the fastest the setpoint glides home
 PERIOD = 0.02  # s, of the stiffness and suppress messages (Baxter's suppress topics need more than 5 Hz)
 RETURN_TIME = 1.5  # s, the slider's start
 MAX_REACH = 0.3  # rad: the reach at stiffness 0, the raw output's own lead bound (outputs/raw_position.py max_lead)
-LEAD = 0.01  # s: the measured joints' age at the stream (Baxter's 100 Hz loop, the bridge)
+Q_CUTOFF = 5.0  # Hz, of the measured joints the clip follows: hand motion stays below 2 Hz
 
 
 def stiffness_percent(share):
@@ -79,7 +78,7 @@ class CuffStiffness:
     def __init__(self, node, arm, cuff, stream):
         self.node, self.cuff, self.stream = node, cuff, stream
         self.glide, self.stiffness = Glide(), FULL
-        self.q_measured, self._q_follow = None, None
+        self.q_measured, self._q_smooth, self._q_at = None, None, 0.0
         self._plan, self._was_held = None, False
         self._names = joint_names(arm)
         ns = f'/robot/limb/{arm}/'
@@ -120,7 +119,7 @@ class CuffStiffness:
         self._plan = np.array(q_plan, float)  # read from the teleop's thread for tcp_offset
         if not held:
             return self.glide.step(dt, self.return_time).copy(), np.zeros(7)
-        q = self._q_follow
+        q = self._q_smooth
         return (np.zeros(7) if q is None else clipped(self._plan, q, self.reach) - self._plan), np.zeros(7)
 
     @property
@@ -150,9 +149,14 @@ class CuffStiffness:
                 publisher.publish(Empty())
 
     def _on_joints(self, msg):
-        i = [msg.name.index(name) for name in self._names]
-        self.q_measured = np.array(msg.actual_position)[i]
-        self._q_follow = self.q_measured + LEAD * np.array(msg.actual_velocity)[i]
+        q = np.array(msg.actual_position)[[msg.name.index(name) for name in self._names]]
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if self._q_smooth is None or not 0.0 < stamp - self._q_at < 0.1:
+            self._q_smooth = q
+        else:
+            dt = stamp - self._q_at
+            self._q_smooth = self._q_smooth + (q - self._q_smooth) * dt / (dt + 1.0 / (2 * np.pi * Q_CUTOFF))
+        self.q_measured, self._q_at = q, stamp
 
     def _on_parameters(self, parameters):
         for parameter in parameters:
