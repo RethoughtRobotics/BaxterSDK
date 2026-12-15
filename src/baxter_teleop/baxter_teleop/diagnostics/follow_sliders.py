@@ -59,8 +59,28 @@ class Sliders:
             )
             scale.grid(row=2 * row + 1, column=0, columnspan=2, padx=12, pady=(0, 10))
             self.scales[name] = scale
+        if AUTHORITY in ranges:  # follow_probe --authority: STOP sets 0 and ends the probe (stiffness back to 100)
+            tk.Button(
+                root,
+                text='STOP',
+                font=('TkDefaultFont', 18, 'bold'),
+                bg='#c00000',
+                fg='white',
+                activebackground='#ff2020',
+                relief='flat',
+                height=2,
+                command=self.stop,
+            ).grid(row=2 * len(ranges), column=0, columnspan=2, sticky='ew', padx=12, pady=12)
         future = client.get_parameters(list(ranges))
         future.add_done_callback(lambda f: self.got(list(ranges), f))
+
+    def stop(self):
+        self.scales[AUTHORITY].set(0.0)
+        self.client.set_parameters([
+            Parameter(AUTHORITY, Parameter.Type.DOUBLE, 0.0),
+            Parameter('stop', Parameter.Type.BOOL, True),
+        ])
+        self.confirmed[AUTHORITY].set('STOPPED')
 
     def got(self, names, future):
         """Start each slider where the node is now."""

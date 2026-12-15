@@ -111,6 +111,7 @@ class AuthorityOutput:
         self.share = node.create_publisher(Float64, '/follow_probe/authority', 10)
         span = FloatingPointRange(from_value=0.0, to_value=1.0, step=0.0)
         node.declare_parameter('authority', self.law.share, ParameterDescriptor(floating_point_range=[span]))
+        node.declare_parameter('stop', False)  # follow_sliders' STOP: end the probe, stiffness back to 100
         node.add_on_set_parameters_callback(self._on_parameters)
 
     def _on_parameters(self, parameters):
@@ -217,7 +218,7 @@ def main():
     print(f'{what}. Squeeze, push, raise the sliders slowly. Ctrl-C to stop.', flush=True)
     try:
         last = time.monotonic()
-        while steer.active:
+        while steer.active and not (authority and node.get_parameter('stop').value):
             steer.live(steer.q_measured)
             action = steer.cuff.take_button()  # the cuff's buttons, as in the teleop: dash closes, circle opens
             if action is not None and gripper is not None and gripper.ready():
