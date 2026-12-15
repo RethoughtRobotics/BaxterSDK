@@ -6,6 +6,11 @@ calm. Follow is explained in inputs/steer.py.
     python -m baxter_teleop.diagnostics.follow_probe --hold   (the plain hold: no follow, no admittance)
     python -m baxter_teleop.diagnostics.follow_probe --chase 3   (the setpoint chases the arm while held)
     python -m baxter_teleop.diagnostics.follow_probe --circle 0.05   (the plan circles; feel the sliders against it)
+    python -m baxter_teleop.diagnostics.follow_probe --circle 0.05 --authority   (graded authority by stiffness)
+
+With --authority the follow loop is off and the push sets Baxter's own stiffness (inputs/authority.py): squeeze
+and push harder to take more of the arm, let go and the plan takes it back over `authority_decay`. Its settings
+are live parameters (authority_*); a is published on /follow_probe/authority. Stiffness goes back to 100 on exit.
 
 With --chase G the held setpoint moves toward the measured joints at G per second times the deflection
 (a 3 mrad deadzone keeps a free arm still): the arm goes where the hand pushes it, at a speed set by the
@@ -23,7 +28,8 @@ Plays the pose the arm is in through the stream a plan plays through, so a squee
 Nothing else may command the arm: stop the teleop first. Squeeze the cuff, push, and raise a slider a little
 at a time. Letting go takes the share off, so let go at the first buzz. Stops on Ctrl-C, on Baxter's contact
 safety, or when the arm leaves its setpoint; the arm then returns to its normal position hold. Saves the
-samples: time, squeezed, shares of s0 and w0, joints (7), hand torque (7), the setpoint (7).
+samples: time, squeezed, shares of s0 and w0, joints (7), hand torque (7), the setpoint (7), authority a,
+stiffness (%).
 """
 
 import argparse
@@ -33,12 +39,15 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Float64, UInt32
 
 import baxter_interface
 
+from ..inputs.authority import FULL, Authority
 from ..inputs.cuff import Cuff
 from ..inputs.steer import CuffSteer, deadzone
 from ..outputs.raw_position import JointCommandPublisher
@@ -89,6 +98,45 @@ class Circle:
         return q, qd, np.zeros(7)
 
 
+class AuthorityOutput:
+    """Authority's settings as live parameters, and its stiffness sent to the arm (inputs/authority.py)."""
+
+    SETTINGS = {  # parameter: (Authority attribute, low, high)
+        'authority_full_torque': ('full_torque', 1.0, 20.0),  # N m of push for all the authority
+        'authority_rise': ('rise', 0.02, 1.0),  # s
+        'authority_decay': ('decay', 0.1, 3.0),  # s
+        'authority_floor': ('floor', 15.0, 100.0),  # %: below about 15 the arm oscillates on its own
+        'authority_max_raise': ('max_raise', 10.0, 400.0),  # %/s
+    }
+    RESTORE_REPEATS = 5
+
+    def __init__(self, node, arm):
+        self.law = Authority()
+        self.stiffness = node.create_publisher(UInt32, f'/robot/limb/{arm}/command_stiffness', 10)
+        self.share = node.create_publisher(Float64, '/follow_probe/authority', 10)
+        for name, (attribute, low, high) in self.SETTINGS.items():
+            span = FloatingPointRange(from_value=low, to_value=high, step=0.0)
+            value = float(getattr(self.law, attribute))
+            node.declare_parameter(name, value, ParameterDescriptor(floating_point_range=[span]))
+        node.add_on_set_parameters_callback(self._on_parameters)
+
+    def _on_parameters(self, parameters):
+        for parameter in parameters:
+            if parameter.name in self.SETTINGS:
+                setattr(self.law, self.SETTINGS[parameter.name][0], float(parameter.value))
+        return SetParametersResult(successful=True)
+
+    def step(self, dt, hand_torque, held):
+        a, stiffness = self.law.step(dt, hand_torque, held)
+        self.stiffness.publish(UInt32(data=int(round(stiffness))))
+        self.share.publish(Float64(data=a))
+        return a, stiffness
+
+    def restore(self):
+        for _ in range(self.RESTORE_REPEATS):
+            self.stiffness.publish(UInt32(data=FULL))
+
+
 def electric_gripper(node, arm):
     """The arm's electric gripper, calibrated and at the teleop's speed, or None (none fitted, or another type)."""
     try:
@@ -112,6 +160,11 @@ def main():
     p.add_argument('--out', type=Path, default=Path('follow_probe.npz'))
     p.add_argument('--hold', action='store_true', help='a plain position hold: follow share 0, admittance off')
     p.add_argument(
+        '--authority',
+        action='store_true',
+        help="graded authority through Baxter's stiffness (inputs/authority.py) instead of following",
+    )
+    p.add_argument(
         '--no-trip',
         action='store_true',
         help='do not end on a joint far from its setpoint: for a softened arm (stiffness_slider), which leaves it',
@@ -129,9 +182,10 @@ def main():
     clock = lambda: node.get_clock().now().nanoseconds * 1e-9  # noqa: E731
     stream = ReplayStream(JointCommandPublisher(node, args.arm, names, limb.joint_names()), clock)
     steer = stream.offset = CuffSteer(node, args.arm, Cuff(node, args.arm), stream)
-    if args.no_trip:
+    authority = AuthorityOutput(node, args.arm) if args.authority else None
+    if args.no_trip or args.authority:  # a softened arm leaves its setpoints by design
         steer.max_error = np.inf
-    if args.hold or args.chase is not None:
+    if args.hold or args.chase is not None or args.authority:
         steer.follow.share[:] = 0.0
         steer.admittance.damping[:] = np.inf
     if args.chase is not None:
@@ -170,6 +224,7 @@ def main():
                 (gripper.close if action == 'close' else gripper.open)()
             now = time.monotonic() - start
             dt, last = time.monotonic() - last, time.monotonic()
+            a, stiffness = authority.step(dt, steer.hand_torque(), steer.held) if authority else (0.0, FULL)
             if args.chase is not None:
                 gain = np.zeros(7)
                 for name, joints in CHASE.items():
@@ -183,6 +238,8 @@ def main():
                 *steer.q_measured,
                 *steer.hand_torque(),
                 *pose.q,
+                a,
+                stiffness,
             ])
             sample = JointState(
                 name=names, position=(1e3 * (steer.q_measured - pose.q)).tolist(), effort=steer.hand_torque().tolist()
@@ -194,6 +251,8 @@ def main():
         pass
     finally:
         print('Stopped: contact safety' if steer.contact else 'Stopped', flush=True)
+        if authority:
+            authority.restore()
         stream.close()
         limb.exit_control_mode()
         running.clear()
