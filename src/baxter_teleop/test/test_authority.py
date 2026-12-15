@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from baxter_teleop.inputs.authority import CATCH_RAISE, FLOOR, FULL, GLIDE_RATE, MAX_RAISE, MAX_SPEED, Authority, Glide
+from baxter_teleop.inputs.authority import FLOOR, FULL, GLIDE_RATE, MAX_RAISE, MAX_SPEED, Authority, Glide
 
 DT = 0.005
 
@@ -29,12 +29,12 @@ def test_an_unheld_cuff_leaves_the_arm_stiff_whatever_the_slider():
     assert run(Authority(1.0), 0.1, held=False) == (FULL, False)
 
 
-def test_letting_go_catches_the_arm_at_the_catch_rate():
+def test_letting_go_stiffens_at_max_raise():
     authority = Authority(1.0)
     run(authority, 0.1)
     stiffness, zero_g = authority.step(DT, False)
-    assert not zero_g and stiffness == pytest.approx(FLOOR + CATCH_RAISE * DT)
-    assert run(authority, (FULL - FLOOR) / CATCH_RAISE + 0.01, held=False)[0] == FULL
+    assert not zero_g and stiffness == pytest.approx(FLOOR + MAX_RAISE * DT)
+    assert run(authority, (FULL - FLOOR) / MAX_RAISE + 0.01, held=False)[0] == FULL
 
 
 def test_a_fast_joint_in_the_stiffness_band_stiffens_at_the_raise_limit():

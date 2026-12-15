@@ -8,10 +8,11 @@ While the cuff is held:
     share < 1:   K = 100 - (100 - FLOOR) share   %
     share = 1:   Baxter's own cuff zero-g (its gravity compensation, no spring), with K left at FLOOR
 
-Released: catch, then glide (Glide below). The target is moved to where the arm is, and K climbs
-back to 100 at CATCH_RAISE, fast: with no gap between target and arm the spring holds no energy to release, so a fast
-climb only stops the arm where it was let go, before the hand's vanished force (gravity-model error, the soft spring's
-pull) can swing it (the 16:20 release jerk). The target then glides back to the plan over `return_time`. In zero-g
+Released: the target is moved to where the arm is and glides back to the plan over `return_time` (Glide below),
+while K climbs back to 100 at MAX_RAISE, FLOOR to FULL in 0.7 s. The seed is a few ms old, so the first setpoint
+still sits 6 to 50 mrad off the arm, and at full K 10 mrad on the shoulder is already 15 to 20 N m: a climb in 0.1 s
+kicked 10 to 22 N m on every zero-g release (16:44), whatever the arm's speed. Slower, the gap is taken up at low K.
+The climb overshot only while the target stayed on the plan. In zero-g
 nothing is sent (ReplayStream.paused): Baxter acts on commands even in its cuff zero-g, so a command left on the plan
 snaps the arm there on release (16:23, the wrist at 3.5 rad/s), and one built from the measured joints is positive
 feedback (16:39, a runaway to the wrist's limit). The release is the cuff's raw switch, as Baxter's own: on it the
@@ -33,8 +34,7 @@ import numpy as np
 
 FULL = 100  # %, Baxter's stiffness at rest
 FLOOR = 20.0  # %
-MAX_RAISE = 100.0  # %/s, whenever the target may be far from the arm (the speed guard)
-CATCH_RAISE = 800.0  # %/s, on release, the target at the arm: FLOOR to FULL in 0.1 s
+MAX_RAISE = 115.0  # %/s: FLOOR to FULL in 0.7 s
 MAX_SPEED = 2.0  # rad/s, any joint
 
 
@@ -53,8 +53,7 @@ class Authority:
         engaged = held and not self.tripped
         self.zero_g = engaged and self.share >= 1.0
         wanted = FULL - (FULL - FLOOR) * min(max(self.share, 0.0), 1.0) if engaged else FULL
-        raise_rate = CATCH_RAISE if not held else MAX_RAISE
-        self.stiffness = min(wanted, self.stiffness + raise_rate * dt)
+        self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
         return self.stiffness, self.zero_g
 
 
