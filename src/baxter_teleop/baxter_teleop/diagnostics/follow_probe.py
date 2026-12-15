@@ -61,6 +61,7 @@ CHASE_DEADZONE = np.array(STEER['chase_deadzone'], float)
 CHASE = {'chase_gain_arm': slice(0, 4), 'chase_gain_wrist': slice(4, 7)}  # 1/s, live parameters
 WRIST_RATIO = float(STEER['chase_gain_wrist']) / float(STEER['chase_gain_arm'])
 SPIN_WAIT = 0.1  # s, of the executor's own thread
+GLIDE_MAX = 1.5  # rad, per joint: the farthest from the plan a let-go arm's target starts (--authority)
 
 
 class Pose:
@@ -221,7 +222,7 @@ def main():
     what = 'Holding this pose' if args.circle is None else f'Circling ({args.circle} rad, {args.period} s per turn)'
     print(f'{what}. Squeeze, push, raise the sliders slowly. Ctrl-C to stop.', flush=True)
     try:
-        last = time.monotonic()
+        last, was_held = time.monotonic(), False
         while steer.active and not (authority and node.get_parameter('stop').value):
             steer.live(steer.q_measured)
             action = steer.cuff.take_button()  # the cuff's buttons, as in the teleop: dash closes, circle opens
@@ -231,6 +232,11 @@ def main():
             dt, last = time.monotonic() - last, time.monotonic()
             if authority:  # the follow loop stays off whatever its parameters say: on a low K it ran away
                 steer.follow.share[:], steer.follow.feedforward = 0.0, 0.0
+                if was_held and not steer.held:  # let go: the target starts where the arm is and glides to the plan
+                    steer.follow.max_offset = GLIDE_MAX
+                    steer.follow.decay = authority.law.return_time
+                    steer.follow.offset = np.clip(steer.q_measured - pose.q, -GLIDE_MAX, GLIDE_MAX)
+                was_held = steer.held
                 stiffness, steer.allow_zero_g = authority.step(dt, steer.q_measured, steer.held)
                 a = authority.law.share if steer.held else 0.0
             else:

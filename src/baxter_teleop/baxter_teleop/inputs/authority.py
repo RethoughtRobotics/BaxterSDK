@@ -8,8 +8,10 @@ While the cuff is held:
     share < 1:   K = 100 - (100 - FLOOR) share   %
     share = 1:   Baxter's own cuff zero-g (its gravity compensation, no spring), with K left at FLOOR
 
-Released, K climbs back to 100 over `return_time` (default 3 s; never faster than MAX_RAISE) and the plan pulls the
-arm home: the faster the climb, the harder the snap back (0.8 s felt rushed, 2026-12-15). Both limits are measured (follow_probe
+Released, K climbs back to 100 at MAX_RAISE while the target, moved to where the arm was let go, glides back to the
+plan over `return_time` (the caller's job, follow_probe --authority). The spring is never what brings the arm home:
+on a low K it swung back and overshot, more the slower K rose (2026-12-15 16:16), and a fast rise from far away
+snapped (0.8 s felt rushed). Both limits are measured (follow_probe
 stiffness tests, 2026-12-15):
 - FLOOR: below about 15 % the arm's own position loop pumps energy into large swings and oscillates, so the last step
   to zero-g is Baxter's zero-g mode, which has no position loop, not a lower K.
@@ -29,9 +31,9 @@ MAX_SPEED = 2.0  # rad/s, any joint
 class Authority:
     """The stiffness to command and whether to let Baxter's zero-g in, one period at a time, without ROS."""
 
-    def __init__(self, share=0.0, return_time=3.0):
+    def __init__(self, share=0.0, return_time=1.5):
         self.share = float(share)  # the slider, 0 to 1
-        self.return_time = float(return_time)  # s, from FLOOR back to FULL after release
+        self.return_time = float(return_time)  # s, the target's glide back to the plan after release
         self.stiffness, self.zero_g, self.tripped = float(FULL), False, False
 
     def step(self, dt, held, speed=0.0):
@@ -41,6 +43,5 @@ class Authority:
         engaged = held and not self.tripped
         self.zero_g = engaged and self.share >= 1.0
         wanted = FULL - (FULL - FLOOR) * min(max(self.share, 0.0), 1.0) if engaged else FULL
-        raise_rate = min((FULL - FLOOR) / max(self.return_time, 1e-6), MAX_RAISE)
-        self.stiffness = min(wanted, self.stiffness + raise_rate * dt)
+        self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
         return self.stiffness, self.zero_g

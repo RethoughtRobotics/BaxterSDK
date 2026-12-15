@@ -28,19 +28,12 @@ def test_an_unheld_cuff_leaves_the_arm_stiff_whatever_the_slider():
     assert run(Authority(1.0), 0.1, held=False) == (FULL, False)
 
 
-def test_letting_go_stiffens_over_the_return_time():
-    authority = Authority(1.0, return_time=3.0)
+def test_letting_go_stiffens_no_faster_than_max_raise():
+    authority = Authority(1.0)
     run(authority, 0.1)
     stiffness, zero_g = authority.step(DT, False)
-    assert not zero_g and stiffness == pytest.approx(FLOOR + (FULL - FLOOR) / 3.0 * DT)
-    assert run(authority, 1.5, held=False)[0] < FULL
-    assert run(authority, 1.6, held=False)[0] == FULL
-
-
-def test_the_return_is_never_faster_than_max_raise():
-    authority = Authority(1.0, return_time=0.01)
-    run(authority, 0.1)
-    assert authority.step(DT, False)[0] == pytest.approx(FLOOR + MAX_RAISE * DT)
+    assert not zero_g and stiffness == pytest.approx(FLOOR + MAX_RAISE * DT)
+    assert run(authority, (FULL - FLOOR) / MAX_RAISE + 0.05, held=False)[0] == FULL
 
 
 def test_a_fast_joint_in_the_stiffness_band_stiffens_at_the_raise_limit():
@@ -48,7 +41,7 @@ def test_a_fast_joint_in_the_stiffness_band_stiffens_at_the_raise_limit():
     run(authority, 0.1)
     stiffness, _ = authority.step(DT, True, MAX_SPEED + 0.1)
     assert authority.tripped
-    assert stiffness == pytest.approx(FULL - (FULL - FLOOR) * 0.9 + (FULL - FLOOR) / authority.return_time * DT)
+    assert stiffness == pytest.approx(FULL - (FULL - FLOOR) * 0.9 + MAX_RAISE * DT)
 
 
 def test_a_fast_joint_in_zero_g_is_left_alone():
