@@ -160,6 +160,7 @@ class CuffSteer:
         self._added = None  # (the plan's joints, the joint offset added to them) of the last period
         self.max_error = float(STEER['max_tracking_error'])
         self.tripped, self.contact = False, False
+        self.allow_zero_g = False
         self._names = joint_names(arm)
         self._damping = self.admittance.damping.copy()
         self._now = lambda: node.get_clock().now().nanoseconds * 1e-9
@@ -267,7 +268,8 @@ class CuffSteer:
 
     def _keep_suppressed(self):
         if self.active:
-            self._suppress.publish(Empty())
+            if not self.allow_zero_g:  # True: a squeeze gets Baxter's own zero-g (inputs/authority.py at its top)
+                self._suppress.publish(Empty())
             if self.held_overrides_contact and self.cuff.squeezed:
                 self._suppress_contact.publish(Empty())
 

@@ -6,7 +6,7 @@
     steer_follow_max_offset                rad per joint: how far from the plan before the spring comes back
     steer_follow_feedforward               0 to 1: the setpoint's velocity goes out too, so the joints stop braking
     steer_follow_feedforward_cutoff        Hz: that velocity's low-pass (lower is quieter, higher is quicker)
-    authority_full_torque                  follow_probe --authority: N m of push for all the authority, the only
+    authority                              follow_probe --authority: 0 stiff, 1 zero-g while squeezed, the only
                                            slider shown then (inputs/authority.py)
 
     python -m baxter_teleop.diagnostics.follow_sliders            (sets /follow_probe)
@@ -33,7 +33,7 @@ NAMES = (
     'steer_follow_feedforward',
     'steer_follow_feedforward_cutoff',
 )
-AUTHORITY = 'authority_full_torque'  # a node with it runs --authority: its only slider, the follow loop is off there
+AUTHORITY = 'authority'  # a node with it runs --authority: its only slider, the follow loop is off there
 STEPS = 200  # slider positions across each range
 SEND_AFTER = 150  # ms without a move before a value is sent
 SPIN_EVERY = 20  # ms between ROS spins from the Tk loop
