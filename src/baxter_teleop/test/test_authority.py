@@ -36,9 +36,15 @@ def test_letting_go_stiffens_no_faster_than_max_raise():
     assert run(authority, (FULL - FLOOR) / MAX_RAISE + 0.05, held=False)[0] == FULL
 
 
-def test_a_fast_joint_ends_zero_g_and_stiffens_at_the_raise_limit():
+def test_a_fast_joint_in_the_stiffness_band_stiffens_at_the_raise_limit():
+    authority = Authority(0.9)
+    run(authority, 0.1)
+    stiffness, _ = authority.step(DT, True, MAX_SPEED + 0.1)
+    assert authority.tripped
+    assert stiffness == pytest.approx(FULL - (FULL - FLOOR) * 0.9 + MAX_RAISE * DT)
+
+
+def test_a_fast_joint_in_zero_g_is_left_alone():
     authority = Authority(1.0)
     run(authority, 0.1)
-    stiffness, zero_g = authority.step(DT, True, MAX_SPEED + 0.1)
-    assert authority.tripped and not zero_g
-    assert stiffness == pytest.approx(FLOOR + MAX_RAISE * DT)
+    assert authority.step(DT, True, 5.0) == (pytest.approx(FLOOR), True)

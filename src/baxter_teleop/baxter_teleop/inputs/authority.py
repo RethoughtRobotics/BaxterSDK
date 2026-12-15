@@ -14,8 +14,9 @@ stiffness tests, 2026-12-15):
   to zero-g is Baxter's zero-g mode, which has no position loop, not a lower K.
 - MAX_RAISE: a step up in K with the arm far from its target releases the spring's stored energy at once (a 0 to 100
   step lurched at 9.5 rad/s); lowering K only lets the spring give back energy the person put in.
-- MAX_SPEED: a joint faster than this is not being guided (guided pushes stayed under 1.6 rad/s): the arm leaves
-  zero-g and K climbs back. Nothing else may soften the arm meanwhile: the follow loop on top of a low K ran away.
+- MAX_SPEED: in the stiffness band a joint faster than this is not being guided (guided pushes stayed under
+  1.6 rad/s): K climbs back. Not in Baxter's zero-g, where a person moves the wrist at 2 to 5 rad/s and the guard
+  fought them (2026-12-15 16:12 test). Nothing else may soften the arm meanwhile: the follow loop on top of a low K ran away.
 """
 
 FULL = 100  # %, Baxter's stiffness at rest
@@ -33,7 +34,8 @@ class Authority:
 
     def step(self, dt, held, speed=0.0):
         """(stiffness in %, zero_g) one period on; `speed` is the fastest joint's in rad/s."""
-        self.tripped = speed > MAX_SPEED
+        native = held and self.share >= 1.0  # Baxter's own zero-g: stable, and a guided arm moves fast in it
+        self.tripped = speed > MAX_SPEED and not native
         engaged = held and not self.tripped
         self.zero_g = engaged and self.share >= 1.0
         wanted = FULL - (FULL - FLOOR) * min(max(self.share, 0.0), 1.0) if engaged else FULL
