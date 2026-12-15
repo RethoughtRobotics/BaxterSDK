@@ -6,7 +6,17 @@ import numpy as np
 import pytest
 from test_steer import Node
 
-from baxter_teleop.inputs.stiffness import FLOOR, FULL, GLIDE_RATE, MAX_RAISE, PERIOD, CuffStiffness, Glide
+from baxter_teleop.inputs.stiffness import (
+    FLOOR,
+    FULL,
+    GLIDE_RATE,
+    MAX_RAISE,
+    MAX_REACH,
+    PERIOD,
+    CuffStiffness,
+    Glide,
+    clipped,
+)
 
 DT = 0.005
 NS = '/robot/limb/left/'
@@ -20,7 +30,15 @@ def cuff_stiffness(share=0.5, squeezed=True):
     s.share = share
     names = [f'left_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')]
     joints = node.subscribed[NS + 'gravity_compensation_torques']
-    return node, cuff, stream, s, lambda q: joints(types.SimpleNamespace(name=names, actual_position=list(q)))
+    clock = {'t': 0.0}
+
+    def measure(q):
+        clock['t'] += 0.01
+        sec = int(clock['t'])
+        stamp = types.SimpleNamespace(sec=sec, nanosec=round((clock['t'] - sec) * 1e9))
+        joints(types.SimpleNamespace(name=names, actual_position=list(q), header=types.SimpleNamespace(stamp=stamp)))
+
+    return node, cuff, stream, s, measure
 
 
 def ticks(node, seconds):
@@ -56,11 +74,11 @@ def test_released_the_arm_stiffens_at_max_raise_and_stops_sending_at_full():
     assert node.published[sent:] == [NS + 'suppress_cuff_interaction']
 
 
-def test_held_the_setpoint_is_the_plan_released_it_starts_at_the_arm_and_glides_home():
-    _, cuff, _, s, measure = cuff_stiffness()
+def test_held_the_setpoint_is_the_plan_within_reach_released_it_starts_at_the_arm_and_glides_home():
+    _, cuff, _, s, measure = cuff_stiffness(0.0)
     plan, arm = np.zeros(7), np.full(7, 0.3)
     measure(arm)
-    assert not s(DT, plan)[0].any()
+    assert np.allclose(s(DT, plan)[0], 0.0)  # within MAX_REACH at stiffness 0: the plan itself
     cuff.squeezed = False
     offset = s(DT, plan)[0]
     assert np.allclose(offset, arm, atol=GLIDE_RATE * DT)
@@ -88,3 +106,19 @@ def test_the_glide_alone_decays_with_return_time():
     for _ in range(round(2.0 / DT)):
         glide.step(DT, 2.0)
     assert glide.offset[0] == pytest.approx(0.1 * np.exp(-1), abs=0.005)
+
+
+def test_the_clip_bounds_the_pull_by_the_reach_whatever_the_plan():
+    arm = np.zeros(7)
+    for plan in (np.full(7, 2.0), np.full(7, -0.01)):
+        assert np.all(np.abs(clipped(plan, arm, 0.05) - arm) <= 0.05)
+    assert np.allclose(clipped(np.full(7, 0.01), arm, 0.05), 0.01)  # within reach: the plan, untouched
+
+
+def test_the_slider_shrinks_the_reach_so_the_held_arm_is_mostly_the_hands():
+    _, _, _, s, measure = cuff_stiffness(0.95)
+    for _ in range(50):
+        measure(np.zeros(7))
+    added = s(DT, np.full(7, 1.0))[0]  # a plan 1 rad away
+    assert s.reach == pytest.approx(MAX_REACH * 0.05)
+    assert np.allclose(np.full(7, 1.0) + added, s.reach)  # the setpoint a reach from the arm, not on the plan

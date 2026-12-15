@@ -3,10 +3,11 @@
 
 Baxter holds each commanded angle like a spring, torque = K (setpoint - angle), and scales K on
 /robot/limb/<arm>/command_stiffness (std_msgs/UInt32, %; undocumented, read by InteractionReflexController in the
-robot's 100 Hz loop). While the cuff is held the setpoint stays the plan, so the policy plays on at full speed
-and only how hard it pulls changes:
+robot's 100 Hz loop). While the cuff is held the policy plays on at full speed and the slider sets how hard it may
+pull against the hand:
 
-    stiffness < 1   K = 100 - (100 - FLOOR) stiffness  %, Baxter's cuff zero-g suppressed
+    stiffness < 1   K = 100 - (100 - FLOOR) stiffness  %, Baxter's cuff zero-g suppressed, and the setpoint is the
+                    plan clipped to within `reach` = MAX_REACH (1 - stiffness) of the arm, per joint
     stiffness = 1   Baxter's own zero-g: `live` is False, so the teleop treats the squeeze as any other, holds
                     the arm, streams nothing, and re-anchors the policy where the hand leaves the arm
 
@@ -17,8 +18,12 @@ while K climbs back to 100 at MAX_RAISE. Measured on the left arm (FinalProject/
 - MAX_RAISE: stiffening releases the spring's energy at once: a 0 to 100 step 1 rad from the setpoint lurched at
   9.5 rad/s, and with the setpoint seeded at the arm (6 to 50 mrad off, the measurement being a few ms old) a
   climb in 0.1 s still kicked 10 to 22 N m.
-- The glide: a setpoint left on the plan swings the softened arm back and past it; one built from the measured
-  joints all along is positive feedback (it ran the wrist to its limit). The measured pose seeds it once.
+- The reach: K alone cannot make the arm light. Its floor is 20 %, and a plan that moves far (the crate) stretches
+  even that spring hard. Clipped, the setpoint is never further than `reach` from the arm, so the policy's pull on
+  each joint is at most K reach, whatever the plan does: a bound, not a tuning. It follows the arm only beyond
+  `reach`, by the measurement low-passed at Q_CUTOFF, whose lag acts as damping; the share-1 follow loop that ran
+  the wrist to its limit fed back the whole measurement, with its rate as feedforward and no bound.
+- The glide: a setpoint left on the plan swings the softened arm back and past it. The measured pose seeds it once.
 While held, Baxter's contact safety and collision avoidance are suppressed too: a soft arm pushed by hand reads as a
 collision, and avoidance pushes the arm off where the hand takes it (the two arms work close in the crate task).
 """
@@ -37,11 +42,18 @@ MAX_RAISE = 115.0  # %/s: FLOOR to FULL in 0.7 s
 GLIDE_RATE = 1.0  # rad/s per joint: the fastest the setpoint glides home
 PERIOD = 0.02  # s, of the stiffness and suppress messages (Baxter's suppress topics need more than 5 Hz)
 RETURN_TIME = 1.5  # s, the slider's start
+MAX_REACH = 0.3  # rad: the reach at stiffness 0, the raw output's own lead bound (outputs/raw_position.py max_lead)
+Q_CUTOFF = 5.0  # Hz, of the measured joints the clip follows: hand motion stays below 2 Hz
 
 
 def stiffness_percent(share):
     """Baxter's K for the slider while the cuff is held, below the slider's top."""
     return FULL - (FULL - FLOOR) * min(max(share, 0.0), 1.0)
+
+
+def clipped(q_plan, q_arm, reach):
+    """The plan, moved per joint to within `reach` of the arm."""
+    return q_arm + np.clip(np.asarray(q_plan, float) - q_arm, -reach, reach)
 
 
 class Glide:
@@ -66,7 +78,8 @@ class CuffStiffness:
     def __init__(self, node, arm, cuff, stream):
         self.node, self.cuff, self.stream = node, cuff, stream
         self.glide, self.stiffness = Glide(), FULL
-        self.q_measured, self._plan, self._was_held = None, None, False
+        self.q_measured, self._q_smooth, self._q_at = None, None, 0.0
+        self._plan, self._was_held = None, False
         self._names = joint_names(arm)
         ns = f'/robot/limb/{arm}/'
         self._command = node.create_publisher(UInt32, ns + 'command_stiffness', 1)
@@ -104,7 +117,14 @@ class CuffStiffness:
             self.glide.seed(self.q_measured, q_plan)
         self._was_held = held
         self._plan = np.array(q_plan, float)  # read from the teleop's thread for tcp_offset
-        return (np.zeros(7) if held else self.glide.step(dt, self.return_time).copy()), np.zeros(7)
+        if not held:
+            return self.glide.step(dt, self.return_time).copy(), np.zeros(7)
+        q = self._q_smooth
+        return (np.zeros(7) if q is None else clipped(self._plan, q, self.reach) - self._plan), np.zeros(7)
+
+    @property
+    def reach(self):
+        return MAX_REACH * (1.0 - min(max(self.share, 0.0), 1.0))
 
     def tcp_offset(self, tcp):
         """The correction as a TCP offset (6,), in a VR nudge's format, from the plan's TCP: held, to the arm's
@@ -129,7 +149,14 @@ class CuffStiffness:
                 publisher.publish(Empty())
 
     def _on_joints(self, msg):
-        self.q_measured = np.array(msg.actual_position)[[msg.name.index(name) for name in self._names]]
+        q = np.array(msg.actual_position)[[msg.name.index(name) for name in self._names]]
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if self._q_smooth is None or not 0.0 < stamp - self._q_at < 0.1:
+            self._q_smooth = q
+        else:
+            dt = stamp - self._q_at
+            self._q_smooth = self._q_smooth + (q - self._q_smooth) * dt / (dt + 1.0 / (2 * np.pi * Q_CUTOFF))
+        self.q_measured, self._q_at = q, stamp
 
     def _on_parameters(self, parameters):
         for parameter in parameters:
