@@ -30,13 +30,9 @@ def cuff_stiffness(share=0.5, squeezed=True):
     s.share = share
     names = [f'left_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')]
     joints = node.subscribed[NS + 'gravity_compensation_torques']
-    clock = {'t': 0.0}
 
-    def measure(q):
-        clock['t'] += 0.01
-        sec = int(clock['t'])
-        stamp = types.SimpleNamespace(sec=sec, nanosec=round((clock['t'] - sec) * 1e9))
-        joints(types.SimpleNamespace(name=names, actual_position=list(q), header=types.SimpleNamespace(stamp=stamp)))
+    def measure(q, velocity=np.zeros(7)):
+        joints(types.SimpleNamespace(name=names, actual_position=list(q), actual_velocity=list(velocity)))
 
     return node, cuff, stream, s, measure
 
@@ -117,8 +113,14 @@ def test_the_clip_bounds_the_pull_by_the_reach_whatever_the_plan():
 
 def test_the_slider_shrinks_the_reach_so_the_held_arm_is_mostly_the_hands():
     _, _, _, s, measure = cuff_stiffness(0.95)
-    for _ in range(50):
-        measure(np.zeros(7))
+    measure(np.zeros(7))
     added = s(DT, np.full(7, 1.0))[0]  # a plan 1 rad away
     assert s.reach == pytest.approx(MAX_REACH * 0.05)
     assert np.allclose(np.full(7, 1.0) + added, s.reach)  # the setpoint a reach from the arm, not on the plan
+
+
+def test_a_moving_arm_is_clipped_around_where_it_is_now_not_where_it_was():
+    _, _, _, s, measure = cuff_stiffness(0.95)
+    measure(np.zeros(7), velocity=np.full(7, 2.0))  # moving at 2 rad/s: LEAD on, the arm is at 0.02
+    setpoint = np.full(7, 1.0) + s(DT, np.full(7, 1.0))[0]
+    assert np.allclose(setpoint, 0.02 + s.reach)
