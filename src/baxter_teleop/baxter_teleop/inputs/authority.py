@@ -5,36 +5,57 @@ Baxter holds its commanded angles like a spring, torque = K (target - angle), an
 100 Hz loop). The target stays the plan, so the plan keeps playing at full speed and only how hard it pulls changes:
 
     a      = how much of the arm is the person's, 0 to 1
-    target = clip(|hand torque| / full_torque, 0, 1) while the cuff is held, else 0
-    a      rises toward the target with time constant `rise` and falls with `decay` (fast to take, slow to give back)
-    K      = 100 - (100 - floor) a   %,  raised at most `max_raise` %/s, lowered at once
+    push   = the larger of |hand torque| on s0 to e1 over full_torque, and on w0 to w2 over WRIST_SHARE full_torque
+    target = clip(push, 0, 1) while the cuff is held, else 0
+    a      rises toward the target with time constant RISE and falls with DECAY (fast to take, slow to give back)
+    K      = 100 - (100 - FLOOR) a   %,  raised at most MAX_RAISE %/s, lowered at once
 
-Two measured limits shape it (follow_probe stiffness tests, 2026-12-15). Below about 15 % the arm's own loop pumps
-energy into large swings and oscillates, so K never goes below `floor`. A step up in K with the arm far from its target
-releases the spring's stored energy at once (a 0 to 100 step lurched at 9.5 rad/s), so K only rises at `max_raise`:
-lowering K only lets the spring give back energy the person put in, raising it is what can add energy.
+full_torque is the one setting: the push, in N m on the arm, that takes all the authority. The rest are fixed by
+measurement (follow_probe stiffness tests, 2026-12-15):
+- FLOOR: below about 15 % the arm's own loop pumps energy into large swings and oscillates.
+- MAX_RAISE: a step up in K with the arm far from its target releases the spring's stored energy at once (a 0 to 100
+  step lurched at 9.5 rad/s); lowering K only lets the spring give back energy the person put in.
+- RISE: taking over must be quicker than a person's reaction (0.15 to 0.2 s), so a deliberate push is never fought.
+- DECAY: the handback, the teleop's own (teleop.yaml steer.decay, the age of the policy's merged chunks).
+- MAX_SPEED: a joint faster than this is not being guided (guided pushes stayed under 1.6 rad/s); the authority
+  drops to 0 at once and K climbs back at MAX_RAISE. Nothing else may soften the arm while this runs: the follow
+  loop on top of a low K ran away (2026-12-15, e-stopped).
 """
 
 import numpy as np
 
+from ..settings import STEER
+
 FULL = 100  # %, Baxter's stiffness at rest
-ARM = slice(0, 4)  # s0 to e1: the person's push shows here; the wrist's torques are small and noisy
+ARM, WRIST = slice(0, 4), slice(4, 7)
+WRIST_SHARE = 0.25  # the wrist's full push as a share of the arm's: its joints are lighter and nearer the hand
+FLOOR = 20.0  # %
+MAX_RAISE = 100.0  # %/s
+RISE = 0.1  # s
+DECAY = float(STEER['decay'])  # s
+MAX_SPEED = 2.0  # rad/s, any joint
 
 
 class Authority:
     """a and the stiffness to command, one period at a time, without ROS."""
 
-    def __init__(self, full_torque=8.0, rise=0.1, decay=0.7, floor=20.0, max_raise=100.0):
-        self.full_torque, self.rise, self.decay = float(full_torque), float(rise), float(decay)
-        self.floor, self.max_raise = float(floor), float(max_raise)
-        self.a, self.stiffness = 0.0, float(FULL)
+    def __init__(self, full_torque=4.0):
+        self.full_torque = float(full_torque)
+        self.a, self.stiffness, self.tripped = 0.0, float(FULL), False
 
-    def step(self, dt, hand_torque, held):
-        """(a, stiffness in %) one period on. `hand_torque` (7,) is the push in N m, from the cuff's tare."""
-        push = float(np.linalg.norm(np.asarray(hand_torque, float)[ARM])) if held else 0.0
-        target = min(push / self.full_torque, 1.0)
-        lag = self.rise if target > self.a else self.decay
-        self.a += (target - self.a) * dt / (dt + lag)
-        wanted = FULL - (FULL - self.floor) * self.a
-        self.stiffness = min(wanted, self.stiffness + self.max_raise * dt)
+    def step(self, dt, hand_torque, held, speed=0.0):
+        """(a, stiffness in %) one period on. `hand_torque` (7,) is the push in N m from the cuff's tare, `speed`
+        the fastest joint's speed in rad/s."""
+        torque = np.asarray(hand_torque, float)
+        push = max(
+            np.linalg.norm(torque[ARM]) / self.full_torque,
+            np.linalg.norm(torque[WRIST]) / (WRIST_SHARE * self.full_torque),
+        )
+        self.tripped = speed > MAX_SPEED
+        target = 0.0 if self.tripped or not held else min(push, 1.0)
+        if self.tripped:
+            self.a = 0.0
+        self.a += (target - self.a) * dt / (dt + (RISE if target > self.a else DECAY))
+        wanted = FULL - (FULL - FLOOR) * self.a
+        self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
         return self.a, self.stiffness

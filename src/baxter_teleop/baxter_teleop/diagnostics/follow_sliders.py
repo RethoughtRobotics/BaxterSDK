@@ -6,8 +6,8 @@
     steer_follow_max_offset                rad per joint: how far from the plan before the spring comes back
     steer_follow_feedforward               0 to 1: the setpoint's velocity goes out too, so the joints stop braking
     steer_follow_feedforward_cutoff        Hz: that velocity's low-pass (lower is quieter, higher is quicker)
-    authority_*                            follow_probe --authority: push for full authority, rise, decay,
-                                           stiffness floor, stiffness raise rate (inputs/authority.py)
+    authority_full_torque                  follow_probe --authority: N m of push for all the authority, the only
+                                           slider shown then (inputs/authority.py)
 
     python -m baxter_teleop.diagnostics.follow_sliders            (sets /follow_probe)
     python -m baxter_teleop.diagnostics.follow_sliders --node /left_arm_ee_teleop
@@ -32,12 +32,8 @@ NAMES = (
     'steer_follow_max_offset',
     'steer_follow_feedforward',
     'steer_follow_feedforward_cutoff',
-    'authority_full_torque',
-    'authority_rise',
-    'authority_decay',
-    'authority_floor',
-    'authority_max_raise',
 )
+AUTHORITY = 'authority_full_torque'  # a node with it runs --authority: its only slider, the follow loop is off there
 STEPS = 200  # slider positions across each range
 SEND_AFTER = 150  # ms without a move before a value is sent
 SPIN_EVERY = 20  # ms between ROS spins from the Tk loop
@@ -96,9 +92,10 @@ def main():
     client = AsyncParameterClient(node, args.node)
     if not client.wait_for_services(timeout_sec=5.0):
         raise SystemExit(f'{args.node} is not running')
-    listed = client.list_parameters(list(NAMES), depth=1)
+    listed = client.list_parameters([*NAMES, AUTHORITY], depth=1)
     rclpy.spin_until_future_complete(node, listed, timeout_sec=5.0)
-    names = [n for n in NAMES if n in listed.result().result.names]  # a node without the newer settings
+    found = listed.result().result.names
+    names = [AUTHORITY] if AUTHORITY in found else [n for n in NAMES if n in found]
     described = client.describe_parameters(names)
     rclpy.spin_until_future_complete(node, described, timeout_sec=5.0)
     ranges = {

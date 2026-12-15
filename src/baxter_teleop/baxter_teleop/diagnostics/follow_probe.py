@@ -8,9 +8,10 @@ calm. Follow is explained in inputs/steer.py.
     python -m baxter_teleop.diagnostics.follow_probe --circle 0.05   (the plan circles; feel the sliders against it)
     python -m baxter_teleop.diagnostics.follow_probe --circle 0.05 --authority   (graded authority by stiffness)
 
-With --authority the follow loop is off and the push sets Baxter's own stiffness (inputs/authority.py): squeeze
-and push harder to take more of the arm, let go and the plan takes it back over `authority_decay`. Its settings
-are live parameters (authority_*); a is published on /follow_probe/authority. Stiffness goes back to 100 on exit.
+With --authority the follow loop is held off and the push sets Baxter's own stiffness (inputs/authority.py):
+squeeze and push harder to take more of the arm, let go and the plan takes it back. One live parameter,
+authority_full_torque (N m for all the authority); a is published on /follow_probe/authority. A joint over
+2 rad/s takes the authority away. Stiffness goes back to 100 on exit.
 
 With --chase G the held setpoint moves toward the measured joints at G per second times the deflection
 (a 3 mrad deadzone keeps a free arm still): the arm goes where the hand pushes it, at a speed set by the
@@ -99,35 +100,35 @@ class Circle:
 
 
 class AuthorityOutput:
-    """Authority's settings as live parameters, and its stiffness sent to the arm (inputs/authority.py)."""
+    """Authority's one setting as a live parameter, and its stiffness sent to the arm (inputs/authority.py)."""
 
-    SETTINGS = {  # parameter: (Authority attribute, low, high)
-        'authority_full_torque': ('full_torque', 1.0, 20.0),  # N m of push for all the authority
-        'authority_rise': ('rise', 0.02, 1.0),  # s
-        'authority_decay': ('decay', 0.1, 3.0),  # s
-        'authority_floor': ('floor', 15.0, 100.0),  # %: below about 15 the arm oscillates on its own
-        'authority_max_raise': ('max_raise', 10.0, 400.0),  # %/s
-    }
     RESTORE_REPEATS = 5
+    SPEED_CUTOFF = 10.0  # Hz, of the joint speed the guard reads
 
     def __init__(self, node, arm):
-        self.law = Authority()
+        self.law, self.speed, self.q, self.node = Authority(), 0.0, None, node
         self.stiffness = node.create_publisher(UInt32, f'/robot/limb/{arm}/command_stiffness', 10)
         self.share = node.create_publisher(Float64, '/follow_probe/authority', 10)
-        for name, (attribute, low, high) in self.SETTINGS.items():
-            span = FloatingPointRange(from_value=low, to_value=high, step=0.0)
-            value = float(getattr(self.law, attribute))
-            node.declare_parameter(name, value, ParameterDescriptor(floating_point_range=[span]))
+        span = FloatingPointRange(from_value=1.0, to_value=12.0, step=0.0)
+        node.declare_parameter(
+            'authority_full_torque', self.law.full_torque, ParameterDescriptor(floating_point_range=[span])
+        )
         node.add_on_set_parameters_callback(self._on_parameters)
 
     def _on_parameters(self, parameters):
         for parameter in parameters:
-            if parameter.name in self.SETTINGS:
-                setattr(self.law, self.SETTINGS[parameter.name][0], float(parameter.value))
+            if parameter.name == 'authority_full_torque':
+                self.law.full_torque = float(parameter.value)
         return SetParametersResult(successful=True)
 
-    def step(self, dt, hand_torque, held):
-        a, stiffness = self.law.step(dt, hand_torque, held)
+    def step(self, dt, q, hand_torque, held):
+        if self.q is not None and dt > 0:
+            speed = float(np.abs(q - self.q).max()) / dt
+            self.speed += (speed - self.speed) * dt / (dt + 1.0 / (2 * np.pi * self.SPEED_CUTOFF))
+        self.q = q.copy()
+        a, stiffness = self.law.step(dt, hand_torque, held, self.speed)
+        if self.law.tripped:
+            self.node.get_logger().warning(f'Authority off: a joint at {self.speed:.1f} rad/s', throttle_duration_sec=1)
         self.stiffness.publish(UInt32(data=int(round(stiffness))))
         self.share.publish(Float64(data=a))
         return a, stiffness
@@ -224,7 +225,11 @@ def main():
                 (gripper.close if action == 'close' else gripper.open)()
             now = time.monotonic() - start
             dt, last = time.monotonic() - last, time.monotonic()
-            a, stiffness = authority.step(dt, steer.hand_torque(), steer.held) if authority else (0.0, FULL)
+            if authority:  # the follow loop stays off whatever its parameters say: on a low K it ran away
+                steer.follow.share[:], steer.follow.feedforward = 0.0, 0.0
+                a, stiffness = authority.step(dt, steer.q_measured, steer.hand_torque(), steer.held)
+            else:
+                a, stiffness = 0.0, FULL
             if args.chase is not None:
                 gain = np.zeros(7)
                 for name, joints in CHASE.items():
