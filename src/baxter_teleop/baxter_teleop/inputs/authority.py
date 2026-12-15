@@ -7,8 +7,12 @@ Baxter holds its commanded angles like a spring, torque = K (target - angle), an
     a      = how much of the arm is the person's, 0 to 1
     push   = the larger of |hand torque| on s0 to e1 over full_torque, and on w0 to w2 over WRIST_SHARE full_torque
     target = clip(push, 0, 1) while the cuff is held, else 0
-    a      rises toward the target with time constant RISE and falls with DECAY (fast to take, slow to give back)
+    a      rises toward the target with time constant RISE while held and never falls while held; released, it
+           decays to 0 with DECAY
     K      = 100 - (100 - FLOOR) a   %,  raised at most MAX_RAISE %/s, lowered at once
+
+Held, a only rises: the hardest push so far sets it. Were it to follow the push, it would defeat itself: an arm that
+gives way needs less push, so a would fall, K would rise and the plan would pull the arm home (2026-12-15 16:09 test).
 
 full_torque is the one setting: the push, in N m on the arm, that takes all the authority. The rest are fixed by
 measurement (follow_probe stiffness tests, 2026-12-15):
@@ -52,10 +56,14 @@ class Authority:
             np.linalg.norm(torque[WRIST]) / (WRIST_SHARE * self.full_torque),
         )
         self.tripped = speed > MAX_SPEED
-        target = 0.0 if self.tripped or not held else min(push, 1.0)
         if self.tripped:
             self.a = 0.0
-        self.a += (target - self.a) * dt / (dt + (RISE if target > self.a else DECAY))
+        elif held:
+            target = min(push, 1.0)
+            if target > self.a:
+                self.a += (target - self.a) * dt / (dt + RISE)
+        else:
+            self.a -= self.a * dt / (dt + DECAY)
         wanted = FULL - (FULL - FLOOR) * self.a
         self.stiffness = min(wanted, self.stiffness + MAX_RAISE * dt)
         return self.a, self.stiffness

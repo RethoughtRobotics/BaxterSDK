@@ -9,7 +9,7 @@ calm. Follow is explained in inputs/steer.py.
     python -m baxter_teleop.diagnostics.follow_probe --circle 0.05 --authority   (graded authority by stiffness)
 
 With --authority the follow loop is held off and the push sets Baxter's own stiffness (inputs/authority.py):
-squeeze and push harder to take more of the arm, let go and the plan takes it back. One live parameter,
+squeeze and push: the hardest push while held sets how much of the arm is yours, let go and the plan takes it back. One live parameter,
 authority_full_torque (N m for all the authority); a is published on /follow_probe/authority. A joint over
 2 rad/s takes the authority away. Stiffness goes back to 100 on exit.
 
