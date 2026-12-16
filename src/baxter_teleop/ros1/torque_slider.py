@@ -9,7 +9,7 @@ ports = [int(port) for port in sys.argv[1:]] or [5005]
 udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 root = tk.Tk()
 root.title('torque share')
-value = tk.DoubleVar(value=0.0)
+value = tk.DoubleVar(value=1.0)  # the executor's default: a held arm follows the hand
 
 
 def send():
