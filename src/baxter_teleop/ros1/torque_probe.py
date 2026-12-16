@@ -47,7 +47,11 @@ def main():
     rospy.init_node('torque_probe', anonymous=True, disable_signals=True)
     rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
     command = rospy.Publisher(f'/robot/limb/{a.arm}/joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
-    suppress_cuff = rospy.Publisher(f'/robot/limb/{a.arm}/suppress_cuff_interaction', Empty, queue_size=1)
+    # Baxter's cuff zero-g would override these torques, and a hand's push reads as a collision
+    suppress = [
+        rospy.Publisher(f'/robot/limb/{a.arm}/{topic}', Empty, queue_size=1)
+        for topic in ('suppress_cuff_interaction', 'suppress_contact_safety', 'suppress_collision_avoidance')
+    ]
     log, state = [], {'q': None, 'n': 0}
     phase = {'start': None, 'pulse_end': None, 'end': None}
     k = names.index(f'{a.arm}_{a.pulse_joint}')
@@ -76,8 +80,9 @@ def main():
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
-        if state['n'] % 20 == 0:  # Baxter's cuff zero-g would override these torques; suppress needs > 5 Hz
-            suppress_cuff.publish(Empty())
+        if state['n'] % 20 == 0:  # Baxter's suppress topics need more than 5 Hz
+            for publisher in suppress:
+                publisher.publish(Empty())
         log.append([now, *q, *qd, *effort, *tau, *target])
 
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
