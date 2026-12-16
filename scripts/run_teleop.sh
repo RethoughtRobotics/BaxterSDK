@@ -194,7 +194,14 @@ record_cmd() {
   --lead 6 --gripper --task $(printf %q "$TASK") --repo-id andnetdeboer/${dataset} \
   --output recorder/data/datasets/${dataset} --watch > recorder/data/datasets/${dataset}.export.log 2>&1 & exporter=\$!; \
   echo 'Exporting each saved episode to recorder/data/datasets/${dataset} (log: ${dataset}.export.log)'; "
-        joined=" kill -INT \$exporter; echo 'Joining the exported episodes...'; wait \$exporter; tail -n 2 recorder/data/datasets/${dataset}.export.log;"
+        # Rollouts (the live window's policy mode: SESSION/rollouts) export apart, each frame marked by whether a
+        # person corrected it; the trainer learns those frames only.
+        local rollouts="${SESSION}_rollouts_measured_lead6_inpainted"
+        exporter_cmd+="mkdir -p recorder/data/$(printf %q "$SESSION")/rollouts; \
+  adapt lerobot recorder/data/$(printf %q "$SESSION")/rollouts --config ${config} --arms ${arms} --labels measured \
+  --lead 6 --gripper --intervention --task $(printf %q "$TASK") --repo-id andnetdeboer/${rollouts} \
+  --output recorder/data/datasets/${rollouts} --watch > recorder/data/datasets/${rollouts}.export.log 2>&1 & rollout_exporter=\$!; "
+        joined=" kill -INT \$exporter \$rollout_exporter; echo 'Joining the exported episodes...'; wait \$exporter; wait \$rollout_exporter; tail -n 2 recorder/data/datasets/${dataset}.export.log;"
     fi
     # The single quotes go into the pane's command so a session name stays one word; ${SESSION} expands here.
     # shellcheck disable=SC2016
