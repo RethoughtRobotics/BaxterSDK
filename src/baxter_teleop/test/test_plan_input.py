@@ -209,3 +209,22 @@ def test_the_stream_never_steps_a_joint_faster_than_its_limit():
     steps = np.abs(np.diff([s.position for s in sent], axis=0))
     assert np.all(steps <= 1.5 * np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]) * 0.005 + 1e-9)
     assert steps.max() > 0
+
+
+def test_a_plan_started_with_nothing_playing_leaves_the_arm_from_rest():
+    """After a cuff release the plan arrives a little into its own time: the stream starts at the arm, at rest,
+    and blends onto the plan, not at the plan's point now."""
+    clock = [10.0]
+    node, subs = fake_node(clock)
+    kinematics = ArmKinematics('left')
+    target = PlanTarget(node, '/policy/left/path', kinematics)
+    subs['/policy/left/path'](plan_msg(kinematics, 10.0 + 0.04 * np.arange(31)))
+    clock[0] = 10.2  # the plan is 0.2 s along
+    arm = HOME + 0.01  # where the hand left the arm, off the plan
+    trajectory, t0 = target.plan(arm, None)
+    q, qd, _ = trajectory(clock[0] - t0)
+    np.testing.assert_allclose(q, arm, atol=1e-9)
+    np.testing.assert_allclose(qd, 0.0, atol=1e-9)
+    q_later, _, _ = trajectory(clock[0] - t0 + 0.5)
+    planned = kinematics.tcp(joints(np.array([0.7]))[0])[0]
+    np.testing.assert_allclose(kinematics.tcp(q_later)[0], planned, atol=2e-3)  # on the plan's TCP after the blend

@@ -153,6 +153,9 @@ class PlanTarget:
             if q_playing is not None and self._played is not None:  # continue from the setpoint playing
                 old, old_t0 = self._played[1]
                 played = (Continued(played[0], now - played[1], *old(now - old_t0)), played[1])
+            else:  # nothing playing (the first plan, or after a hold or a cuff release): leave the arm from rest
+                rest = np.zeros_like(q_measured, dtype=float)
+                played = (Continued(played[0], now - played[1], q_measured, rest, rest), played[1])
             self._played = (path, played)
             self._history = [*past, (t[0], q[0])]
         t, positions, rotations = path
