@@ -27,17 +27,23 @@ JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--arm', default='left')
-    p.add_argument('--damping', type=float, default=0.0, help='N m s/rad, all joints')
+    p.add_argument('--damping', type=float, default=0.0, help='N m s/rad, shoulder and elbow')
     p.add_argument('--seconds', type=float, default=5.0)
     p.add_argument('--pulse', type=float, default=0.0, help='N m on --pulse-joint before the damping phase')
     p.add_argument('--pulse-joint', default='s0')
     p.add_argument('--pulse-time', type=float, default=0.1)
-    p.add_argument('--stiffness', type=float, default=0.0, help='N m/rad, all joints, toward the target')
+    p.add_argument('--stiffness', type=float, default=0.0, help='N m/rad toward the target, shoulder and elbow')
+    p.add_argument('--wrist-stiffness', type=float, default=None, help='N m/rad, wrist (default: --stiffness)')
+    p.add_argument('--wrist-damping', type=float, default=None, help='N m s/rad, wrist (default: --damping)')
     p.add_argument('--circle', type=float, default=0.0, help='rad, the joint circle radius')
     p.add_argument('--period', type=float, default=4.0)
     p.add_argument('--out', default='/tmp/torque_probe.npz')
     a = p.parse_args()
     names = [f'{a.arm}_{j}' for j in JOINTS]
+    # the wrist is far lighter: the same gains ring it ~3x faster, past what the ~28 ms round trip allows
+    wrist = lambda value, arm: arm if value is None else value  # noqa: E731
+    K = np.r_[[a.stiffness] * 4, [wrist(a.wrist_stiffness, a.stiffness)] * 3]
+    D = np.r_[[a.damping] * 4, [wrist(a.wrist_damping, a.damping)] * 3]
     rospy.init_node('torque_probe', anonymous=True, disable_signals=True)
     rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
     command = rospy.Publisher(f'/robot/limb/{a.arm}/joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
@@ -66,7 +72,7 @@ def main():
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
-            tau = a.stiffness * (target - q) - a.damping * qd
+            tau = K * (target - q) - D * qd
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
