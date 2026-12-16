@@ -23,6 +23,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty, UInt16
 
 MAX_TORQUE = 5.0  # N m per joint
+LIMIT = np.array([25.0] * 4 + [8.0] * 3)  # N m, total
 RELEASE_DEBOUNCE = 0.2  # s, as inputs/cuff.py
 # s: the held target's lag behind the arm at s = 1, a drag of K RELAX (a spring in series with a damper: passive);
 # the wrist's half as long, so its drag at s = 1 is 0.25 N m s/rad at K 10
@@ -121,7 +122,9 @@ def main():
         else:
             # the wrist's damping fades with s: at 1 only the passive target lag drags it; released it is back in full
             tau = K * (target - q) + D * (1.0 - WRIST * state['s']) * (np.clip(rate, -2.0, 2.0) - qd)
-        tau = np.clip(tau, -a.max_torque, a.max_torque)
+        if now >= phase['pulse_end']:  # the spring's pull capped, damping never
+            tau = np.clip(K * (target - q), -a.max_torque, a.max_torque) + (tau - K * (target - q))
+        tau = np.clip(tau, -LIMIT, LIMIT)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
         if state['n'] % 20 == 0:  # Baxter's suppress topics need more than 5 Hz
