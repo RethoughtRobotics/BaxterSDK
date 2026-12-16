@@ -4,7 +4,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
     tau = clip(K (x - q) + (1 - s) ff, MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
-so the hand moves it. Released, x returns to the target. x never runs more than MAX_PULL / K ahead of the arm.
+so the hand moves it. Released, x starts at the arm and returns to the target. x never runs more than MAX_PULL / K ahead of the arm.
 No target for 0.1 s: position hold.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
@@ -65,6 +65,7 @@ def main():
         'last_goal': None,
         'at': None,
         'n': 0,
+        'held': False,
     }
 
     def on_target(msg):
@@ -101,6 +102,9 @@ def main():
         except (BlockingIOError, ValueError):
             pass
         held = now - st['squeezed_at'] < DEBOUNCE
+        if st['held'] and not held:
+            st['x'] = q.copy()  # every release starts where the hand let go, at any s
+        st['held'] = held
         st['s'] += np.clip((st['slider'] if held else 0.0) - st['s'], -dt, dt)
         s = st['s']
         age = min(max(now - st['made'], 0.0), MAX_AGE)
