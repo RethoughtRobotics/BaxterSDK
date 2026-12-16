@@ -191,6 +191,7 @@ class Teleop:
             max_delta_jump=max_delta_jump,
         )
         self._cuff = None  # inputs.cuff.Cuff while VR teleop runs
+        self._gripper_reset_at = -np.inf  # monotonic time of the last automatic gripper reset
         self._steer = None  # inputs.steer.CuffSteer with --steer, inputs.stiffness.CuffStiffness with --stiffness
         self._home_requested = False
 
@@ -526,6 +527,13 @@ class Teleop:
         policy runtime echoes every gripper command back as its trigger, so a trigger filter running
         then would chase its own output and stop a button's motion after one step. On release the
         filter restarts from the cuff's last command."""
+        if self.gripper is not None and self.gripper.error() and time.monotonic() - self._gripper_reset_at > 1.0:
+            # A gripper error (e.g. under voltage) makes it ignore every command, the cuff's buttons too, until a
+            # reset: clear it at once, then command the opening again.
+            self._gripper_reset_at = time.monotonic()
+            self.node.get_logger().warn('Gripper error, resetting it')
+            self.gripper.reset(block=False)
+            source.restart_opening(self._gripper_target if self._gripper_target is not None else 100.0)
         if released and self._gripper_target is not None:
             source.restart_opening(self._gripper_target)
         if self.drive_gripper and self._gripper_ready and not squeezed:
