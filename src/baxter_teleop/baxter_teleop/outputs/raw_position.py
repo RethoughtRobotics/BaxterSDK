@@ -311,7 +311,7 @@ class WhileHeld:
 
 
 class TorqueTargetPublisher:
-    """`send` for the robot-side torque loop (ros1/torque_executor.py): the setpoint and the torque its motion
+    """`send` for the robot-side torque loop (torque_executor.py in the baxter-zenoh bridge container): the setpoint and the torque its motion
     takes, M(q) qdd + C(q, qd) qd (Baxter adds gravity), as one JointTrajectoryPoint in settings.JOINTS order
     on /robot/limb/{arm}/torque_target. time_from_start carries the wall time it was made (the executor runs on
     this machine's clock), so the executor can bring it up to its own time. `kinematics` is its own: send runs on

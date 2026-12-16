@@ -17,7 +17,7 @@
 #   --policy-plan            the policy's plan through the replay stream (--input plan) instead
 #   --steer, --no-steer      cuff steering on or off with any policy mode (on by default with --policy)
 #   --torque                 with --policy: setpoints to the robot-side torque loop (src/baxter_teleop/ros1/
-#                            torque_executor.py, run in the bridge container), never to Baxter; with
+#                            torque_executor.py, which the baxter-zenoh bridge container runs), never to Baxter; with
 #                            --policy-plan: the plan in position mode, through the torque loop only while the
 #                            cuff is held (the torque slider shares it there)
 #   --stiffness              cuff steering by stiffness instead (baxter_teleop/inputs/stiffness.py): held, the arm

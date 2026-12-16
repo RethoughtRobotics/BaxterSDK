@@ -88,7 +88,7 @@ class Teleop:
         torque=False,
     ):
         """`torque`: the raw output's setpoints go to /robot/limb/{arm}/torque_target for the robot-side torque
-        loop (ros1/torque_executor.py), which owns the arm and the cuff: the teleop never commands Baxter."""
+        loop (torque_executor.py in the baxter-zenoh bridge container), which owns the arm and the cuff: the teleop never commands Baxter."""
         if arm not in ('left', 'right'):
             raise ValueError("arm must be 'left' or 'right'")
         if ik not in ('dls', 'bounded'):

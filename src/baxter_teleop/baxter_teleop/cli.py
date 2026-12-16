@@ -97,7 +97,7 @@ def parser():
     p.add_argument(
         '--torque',
         action='store_true',
-        help='send setpoints to the robot-side torque loop (ros1/torque_executor.py), never to Baxter',
+        help='send setpoints to the robot-side torque loop (torque_executor.py in the baxter-zenoh bridge container), never to Baxter',
     )
     p.add_argument(
         '--takeover',
