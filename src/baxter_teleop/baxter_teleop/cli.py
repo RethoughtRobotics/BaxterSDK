@@ -227,8 +227,8 @@ def main(argv=None):
         )
     if args.steer and args.input == 'vr' and args.output == 'velocity':
         p.error('--steer adds to a streamed setpoint: use it with --output raw or raw_id')
-    if args.torque and (args.steer or args.output not in ('raw', 'raw_id')):
-        p.error('--torque replaces --steer and needs --output raw or raw_id')
+    if args.torque and (args.steer or (args.output not in ('raw', 'raw_id') and args.input != 'plan')):
+        p.error('--torque replaces --steer and needs --output raw or raw_id, or --input plan (torque while held)')
     if args.input == 'plan':  # a plan is played by the replay stream, never through the servo and IK
         args.output = 'replay'
     args.servo_feedback = servo_feedback_for(args.output, args.servo_feedback)

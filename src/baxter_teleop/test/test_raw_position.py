@@ -5,7 +5,13 @@ import time
 import numpy as np
 import pytest
 
-from baxter_teleop.outputs.raw_position import JointCommandPublisher, Limiter, RawPositionOutput, TorqueTargetPublisher
+from baxter_teleop.outputs.raw_position import (
+    JointCommandPublisher,
+    Limiter,
+    RawPositionOutput,
+    TorqueTargetPublisher,
+    WhileHeld,
+)
 from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator
 
 DT = 0.005
@@ -263,3 +269,14 @@ def test_torque_target_carries_the_setpoint_and_the_torque_its_motion_takes(ros_
     np.testing.assert_allclose(point.velocities, sp.velocity)
     np.testing.assert_allclose(point.effort, 2.0 * sp.acceleration)
     assert '/robot/limb/right/joint_command' not in node.publishers  # Baxter never sees it
+
+
+def test_while_held_sends_to_the_torque_loop_only_while_the_cuff_is_held():
+    free, held, cuff = [], [], {'held': False}
+    send = WhileHeld(free.append, held.append, lambda: cuff['held'])
+    send('a')
+    cuff['held'] = True
+    send('b')
+    cuff['held'] = False
+    send('c')
+    assert free == ['a', 'c'] and held == ['b']

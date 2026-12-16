@@ -255,6 +255,17 @@ class JointCommandPublisher:
             )
 
 
+class WhileHeld:
+    """`send` that goes to `held` while `is_held()` and to `free` otherwise: a plan played in position mode, and
+    through the robot-side torque loop while the operator holds the cuff (shared by the torque slider there)."""
+
+    def __init__(self, free, held, is_held):
+        self.free, self.held, self.is_held = free, held, is_held
+
+    def __call__(self, setpoint: Setpoint) -> None:
+        (self.held if self.is_held() else self.free)(setpoint)
+
+
 class TorqueTargetPublisher:
     """`send` for the robot-side torque loop (ros1/torque_executor.py): the setpoint and the torque its motion
     takes, M(q) qdd + C(q, qd) qd (Baxter adds gravity), as one JointTrajectoryPoint in settings.JOINTS order
