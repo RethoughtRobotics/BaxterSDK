@@ -42,6 +42,7 @@ def main():
     p.add_argument('--circle', type=float, default=0.0, help='rad, the joint circle radius')
     p.add_argument('--period', type=float, default=4.0)
     p.add_argument('--slider-port', type=int, default=0, help='UDP port for the share s (torque_slider.py): K (1 - s)')
+    p.add_argument('--max-torque', type=float, default=MAX_TORQUE, help='N m per joint')
     p.add_argument('--out', default='/tmp/torque_probe.npz')
     a = p.parse_args()
     names = [f'{a.arm}_{j}' for j in JOINTS]
@@ -113,7 +114,7 @@ def main():
             tau[k] = a.pulse
         else:
             tau = K * (target - q) - D * qd
-        tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
+        tau = np.clip(tau, -a.max_torque, a.max_torque)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
         if state['n'] % 20 == 0:  # Baxter's suppress topics need more than 5 Hz
