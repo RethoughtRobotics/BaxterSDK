@@ -19,7 +19,7 @@ from std_msgs.msg import Empty
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
-D = np.array([15.0, 15.0, 8.0, 8.0, 0.3, 0.3, 0.3])  # N m s/rad, on the velocity error
+D = np.array([6.0] * 4 + [0.3] * 3)  # N m s/rad, on the velocity error
 TRAIL = np.array([0.05] * 4 + [0.025] * 3)  # s, held x behind the arm
 WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
 MAX_PULL = 10.0  # N m, the spring's
