@@ -39,6 +39,7 @@ class ReplayStream:
         self._trajectory, self._t0 = None, 0.0
         self._last = None  # the last Setpoint sent
         self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
+        self.guard = None  # safety.HeadKeepOut or None: a setpoint it refuses holds the last one
         self._thread, self._running = None, False
 
     @property
@@ -88,6 +89,8 @@ class ReplayStream:
                 step = np.clip(q - self._last.position, -largest, largest)
                 if not np.array_equal(step, q - self._last.position):
                     q, qd, qdd = self._last.position + step, step / self.period, np.zeros_like(qdd)
+            if self.guard is not None and self._last is not None and not self.guard.allows(self._last.position, q):
+                q, qd, qdd = self._last.position, np.zeros_like(qd), np.zeros_like(qdd)
             self._last = Setpoint(q, qd, qdd)
             self.send(self._last)
             return self._last

@@ -25,7 +25,7 @@ from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
-from .safety import CommandValidator
+from .safety import CommandValidator, HeadKeepOut
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
 
@@ -159,7 +159,9 @@ class Teleop:
             if torque:
                 torque_send = TorqueTargetPublisher(self.node, arm, ArmKinematics(arm))
                 send = WhileHeld(send, torque_send, lambda: self._cuff is not None and self._cuff.squeezed)
-            self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9).start()
+            self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
+            self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
+            self.raw_output.start()
         elif output != 'velocity':
             self.raw_output = start_raw_position_output(
                 self.node,
