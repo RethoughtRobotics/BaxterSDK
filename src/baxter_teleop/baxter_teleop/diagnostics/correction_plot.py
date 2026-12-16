@@ -1,7 +1,8 @@
 """Live plot of each arm's cuff corrections during a policy rollout, as recap plots them from a bag afterwards. Top:
 the policy engaged (/policy/both/engaged), the cuff squeezed (its switch, any squeeze, zero-g included), and the
 squeeze steering the playing plan (/kinesthetic/{arm}/active). Bottom: how far that takes the TCP from the plan
-(/kinesthetic/{arm}/offset, linear x y z).
+(/kinesthetic/{arm}/offset, linear x y z). With the teleop's --torque the robot-side executor holds the correction, so
+the offset there is the arm's TCP minus the TCP of the target the teleop sends it (/robot/limb/{arm}/torque_target).
 
     python -m baxter_teleop.diagnostics.correction_plot              (both arms, the last 20 s)
     python -m baxter_teleop.diagnostics.correction_plot --arm left --window 30
@@ -23,9 +24,15 @@ from baxter_core_msgs.msg import DigitalIOState  # noqa: E402
 from geometry_msgs.msg import TwistStamped  # noqa: E402
 from matplotlib.animation import FuncAnimation  # noqa: E402
 from rclpy.node import Node  # noqa: E402
+from sensor_msgs.msg import JointState  # noqa: E402
 from std_msgs.msg import Bool  # noqa: E402
+from trajectory_msgs.msg import JointTrajectoryPoint  # noqa: E402
+
+from baxter_teleop.kinematics import ArmKinematics  # noqa: E402
 
 REFRESH = 100  # ms between redraws
+TORQUE_RATE = 0.04  # s between torque-mode offsets: forward kinematics twice each
+JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 COLORS = {'x': '#1f5fd6', 'y': '#e8452c', 'z': '#10b981'}
 FLAGS = {'policy engaged': '#9ca3af', 'cuff squeezed': '#e8452c', 'steering': '#1f5fd6'}  # drawn in this order
 
@@ -42,6 +49,9 @@ class Corrections:
         node.create_subscription(DigitalIOState, cuff, lambda m: self._flag('cuff squeezed', m.state), 10)
         node.create_subscription(Bool, f'/kinesthetic/{arm}/active', lambda m: self._flag('steering', m.data), 10)
         node.create_subscription(TwistStamped, f'/kinesthetic/{arm}/offset', self._on_offset, 10)
+        self.names, self.q, self.kinematics, self.torque_at = [f'{arm}_{j}' for j in JOINTS], None, None, 0.0
+        node.create_subscription(JointState, '/robot/joint_states', self._on_joints, 10)
+        node.create_subscription(JointTrajectoryPoint, f'/robot/limb/{arm}/torque_target', self._on_torque_target, 10)
 
     def _append(self, samples, value):
         now = time.monotonic() - self.start
@@ -56,6 +66,19 @@ class Corrections:
     def _on_offset(self, msg):
         v = msg.twist.linear
         self._append(self.offset, (v.x, v.y, v.z))
+
+    def _on_joints(self, msg):
+        if self.names[0] in msg.name:
+            self.q = [msg.position[msg.name.index(n)] for n in self.names]
+
+    def _on_torque_target(self, msg):
+        now = time.monotonic()
+        if self.q is None or now - self.torque_at < TORQUE_RATE:
+            return
+        self.torque_at = now
+        self.kinematics = self.kinematics or ArmKinematics(self.names[0].split('_')[0])
+        arm, target = self.kinematics.tcp(self.q)[0], self.kinematics.tcp(list(msg.positions))[0]
+        self._append(self.offset, tuple(float(a - b) for a, b in zip(arm, target)))
 
     def snapshot(self):
         with self.lock:
@@ -83,7 +106,9 @@ def main():
         top.set_title(f'{arm} arm', loc='left', fontsize=10)
         top.set_ylim(-0.1, 1.25)
         top.set_yticks([0, 1])
-        bottom.set_title(f'/kinesthetic/{arm}/offset (linear)', loc='left', fontsize=10)
+        bottom.set_title(
+            f'{arm} TCP off the plan (kinesthetic offset, or arm minus torque target)', loc='left', fontsize=10
+        )
         bottom.set_ylabel('x, y, z [m]')
         bottom.set_xlabel('time [s]')
         lines[arm] = (
