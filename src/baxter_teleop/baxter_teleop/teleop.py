@@ -166,6 +166,8 @@ class Teleop:
                 inverse_dynamics=output == 'raw_id' and not torque,
                 topic='torque_target' if torque else 'joint_command',
             )
+            if torque:  # the setpoint must not follow the measured arm: the torque loop would push it on
+                self.raw_output.max_lead = np.inf
 
         # A terminal cannot see key release, so a key stays active for a hold window after
         # each character. The first window covers the OS auto-repeat delay (500 ms default).
@@ -295,10 +297,9 @@ class Teleop:
     def go_home(self):
         """Open the gripper (if enabled) and move to the untuck pose (as tuck_arms -u) with a slow,
         blocking move."""
-        if self.torque:
-            self.node.get_logger().warning('home is a position move: not with --torque')
-            return
         self._hold()
+        if self.torque:
+            time.sleep(0.2)  # the torque loop lets go after 0.1 s without a target
         if self.drive_gripper and self._gripper_ready:
             self._command_gripper(100.0)
             if self._vr is not None:  # the trigger filter restarts open
