@@ -1,0 +1,77 @@
+"""Torque-mode probe for one Baxter arm, run as a ROS1 node next to the robot (the bridge container), not over Zenoh.
+
+Each joint state (1 kHz, /robot/joint_state_publish_rate) it sends TORQUE_MODE torques; Baxter adds its own gravity
+compensation. Two phases, logged to an .npz:
+  pulse    the arm free (zero torque) but for `pulse` N m on one joint for `pulse_time` s: the delay from the first
+           torque sent to the joint's first motion is the loop's round trip
+  damping  tau = -D qd for `seconds`, the hand on the arm: zero-g with a light drag if the loop is stable
+Torques are clipped to MAX_TORQUE. On exit it sends one POSITION_MODE command at the measured pose, so the arm holds
+there; with no command at all Baxter's joint_command_timeout does the same.
+"""
+
+import argparse
+import time
+
+import numpy as np
+import rospy
+from baxter_core_msgs.msg import JointCommand
+from sensor_msgs.msg import JointState
+from std_msgs.msg import UInt16
+
+MAX_TORQUE = 5.0  # N m per joint
+JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--arm', default='left')
+    p.add_argument('--damping', type=float, default=0.0, help='N m s/rad, all joints')
+    p.add_argument('--seconds', type=float, default=5.0)
+    p.add_argument('--pulse', type=float, default=0.0, help='N m on --pulse-joint before the damping phase')
+    p.add_argument('--pulse-joint', default='s0')
+    p.add_argument('--pulse-time', type=float, default=0.1)
+    p.add_argument('--out', default='/tmp/torque_probe.npz')
+    a = p.parse_args()
+    names = [f'{a.arm}_{j}' for j in JOINTS]
+    rospy.init_node('torque_probe', anonymous=True, disable_signals=True)
+    rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
+    command = rospy.Publisher(f'/robot/limb/{a.arm}/joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
+    log, state = [], {'q': None}
+    phase = {'start': None, 'pulse_end': None, 'end': None}
+    k = names.index(f'{a.arm}_{a.pulse_joint}')
+
+    def on_state(msg):
+        if names[0] not in msg.name:
+            return
+        i = [msg.name.index(n) for n in names]
+        q, qd, effort = (np.array(x)[i] for x in (msg.position, msg.velocity, msg.effort))
+        now = time.time()
+        state['q'] = q
+        if phase['start'] is None or now > phase['end']:
+            return
+        tau = np.zeros(7)
+        if now < phase['pulse_end']:
+            tau[k] = a.pulse
+        else:
+            tau = -a.damping * qd
+        tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
+        command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
+        log.append([now, *q, *qd, *effort, *tau])
+
+    rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
+    rate.publish(UInt16(1000))
+    time.sleep(1.0)
+    now = time.time()
+    phase.update(start=now, pulse_end=now + (a.pulse_time if a.pulse else 0.0), end=now + a.pulse_time + a.seconds)
+    time.sleep(phase['end'] - now + 0.05)
+    phase['start'] = None
+    if state['q'] is not None:
+        command.publish(JointCommand(mode=JointCommand.POSITION_MODE, command=state['q'].tolist(), names=names))
+    rate.publish(UInt16(100))
+    time.sleep(0.3)
+    np.savez(a.out, log=np.array(log), names=names, args=str(vars(a)))
+    print(f'{len(log)} commands in {a.pulse_time + a.seconds:.2f} s, saved {a.out}')
+
+
+if __name__ == '__main__':
+    main()
