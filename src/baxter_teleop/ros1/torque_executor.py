@@ -5,7 +5,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x starts at the arm and returns to the target; the target's steps fade back in over FADE. x never runs more than MAX_PULL / K ahead of the arm.
-No target for 0.1 s: position hold. torque_correction carries (the target, x), the correction held.
+No target for 0.1 s: position hold. torque_correction carries (the target, x) while the cuff is held, (the target, the target) otherwise.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
 
@@ -132,11 +132,12 @@ def main():
         pull = np.clip(K * (x - q) + (1.0 - s) * st['ff'], -MAX_PULL, MAX_PULL)  # damping is never clipped
         tau = np.clip(pull + D * (1.0 - WRIST * s) * (xd - qd), -LIMIT, LIMIT)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
-        if now - st['shown_at'] > SHOW:  # the correction held: points = (the target, x)
+        if now - st['shown_at'] > SHOW:  # the hand's correction: points = (the target, x), x = target unless held
             st['shown_at'] = now
             correction.publish(
                 JointTrajectory(
-                    joint_names=names, points=[JointTrajectoryPoint(positions=v.tolist()) for v in (goal, x)]
+                    joint_names=names,
+                    points=[JointTrajectoryPoint(positions=v.tolist()) for v in (goal, x if held else goal)],
                 )
             )
         if now - st['suppressed_at'] > SUPPRESS:
