@@ -38,14 +38,22 @@ softness of 2 steers twice as fast for the same push. Sliders on them, with the 
 Each change is logged, and /teleop/{arm}/steer_state records the admittance: position the total offset,
 velocity the admittance's rate, effort the torque of the hand.
 
+steer_human (0 to 1, live) moves authority to the hand while it holds the cuff, without touching the damping that
+sets stability. It stretches the leak while held, decay / (1 - human), no leak at 1, so on an absolute policy the leak
+stops being a spring back to the plan (damping / decay, about 535 N m/rad at softness 1); released, the leak is as
+ever and the offset still decays home. And it raises max_rate and max_offset by up to 2x, so the hand can take the arm
+somewhere. A leak only drains energy and a cap only bounds, so neither can make the loop active.
+
 Softness moves only the small part of what the hand feels: Baxter's position hold is a spring of about
 120 N m/rad on s0 to e1 and 17 to 66 on the wrist, and it cannot be changed in this mode. Following takes
 that spring out instead. While held, the setpoint takes on a share `a` of the arm's distance from the plan:
     setpoint = plan + a (measured - plan),   so   stiffness = k (1 - a)
 for steer_follow_arm (s0 to e1) and steer_follow_wrist, 0 the plain position hold. It feeds the measured
-position back into the command, which is stable while a times the servo's gain stays below 1: the share
-stops short of 1, the measurement is low-passed at `cutoff`, and no velocity feedforward goes with it.
-Released, the share's offset decays like the admittance's. diagnostics/follow_probe tries it on a held pose.
+position back into the command, which is stable while a times the servo's gain stays below 1: the
+measurement is low-passed at `cutoff` and no velocity feedforward goes with it. At a = 1 (max_follow) the
+loop has no margin left: the arm floats while held and any bias between command and arm drifts it, up to
+follow_max_offset.
+Released, the share's offset decays like the admittance's.
 """
 
 import numpy as np
@@ -61,6 +69,19 @@ SUPPRESS_PERIOD = 0.1  # s: Baxter's suppress topics need more than 5 Hz (Rethin
 TARE_TIME = 0.2  # s
 SOFTNESS = {'steer_softness_arm': slice(0, 4), 'steer_softness_wrist': slice(4, 7)}  # of Admittance.damping
 FOLLOW = {'steer_follow_arm': slice(0, 4), 'steer_follow_wrist': slice(4, 7)}  # share of the arm's offset
+# The follow loop's other settings, live (name: Follow attribute, its range). Feedforward sends the offset's own
+# rate as the setpoint velocity, so the joint controllers move with the arm instead of braking it.
+FOLLOW_LOOP = {
+    'steer_follow_cutoff': ('cutoff', 1.0, 30.0),  # Hz, of the measured position
+    'steer_follow_max_rate': ('max_rate', 0.2, 3.0),  # rad/s, per joint
+    'steer_follow_max_offset': ('max_offset', 0.1, 1.5),  # rad, per joint
+    'steer_follow_feedforward': ('feedforward', 0.0, 1.0),  # share of the offset's rate sent as velocity
+    'steer_follow_feedforward_cutoff': ('feedforward_cutoff', 0.5, 20.0),  # Hz, of that rate
+}
+# Hz: the feedforward rate's own low-pass. Differencing the offset multiplies the measurement's noise by its
+# frequency, and the joints play it as audible chatter; filtering the rate apart from the position keeps the
+# position quick (`cutoff`) and the velocity smooth.
+FEEDFORWARD_CUTOFF = 3.0
 MAX_SOFTNESS = 2.0  # phase margin 46 degrees at a 2000 N/m grip; at 3 it is 9, and unstable at 3000 N/m
 
 
@@ -110,19 +131,25 @@ class Admittance:
 class Follow:
     """The setpoint's share of the arm's distance from the plan, see the module docstring."""
 
-    def __init__(self, cutoff, decay, max_rate, max_offset):
-        self.lag, self.decay = 1.0 / (2 * np.pi * float(cutoff)), float(decay)
-        self.max_rate, self.max_offset = float(max_rate), float(max_offset)
-        self.share, self.offset = np.zeros(7), np.zeros(7)
+    def __init__(self, cutoff, decay, max_rate, max_offset, feedforward=0.0):
+        self.cutoff, self.decay = float(cutoff), float(decay)
+        self.max_rate, self.max_offset, self.feedforward = float(max_rate), float(max_offset), float(feedforward)
+        self.feedforward_cutoff = FEEDFORWARD_CUTOFF
+        self.share, self.offset, self.rate = np.zeros(7), np.zeros(7), np.zeros(7)
 
     def step(self, dt, q_plan, q_measured, held):
-        """The offset one period on. Released, it only decays."""
+        """(offset, rate) one period on: the rate is `feedforward` times the offset's own, low-passed at
+        `feedforward_cutoff`. Released, the offset only decays."""
         following = held and q_measured is not None
         target = self.share * (q_measured - q_plan) if following else np.zeros(7)
-        change = (target - self.offset) * dt / (dt + (self.lag if following else self.decay))
+        lag = 1.0 / (2 * np.pi * self.cutoff) if following else self.decay
+        change = (target - self.offset) * dt / (dt + lag)
         limit = self.max_rate * dt
-        self.offset = np.clip(self.offset + np.clip(change, -limit, limit), -self.max_offset, self.max_offset)
-        return self.offset
+        before = self.offset
+        self.offset = np.clip(before + np.clip(change, -limit, limit), -self.max_offset, self.max_offset)
+        raw = (self.offset - before) / dt
+        self.rate = self.rate + (raw - self.rate) * dt / (dt + 1.0 / (2 * np.pi * self.feedforward_cutoff))
+        return self.offset, self.feedforward * self.rate
 
 
 class CuffSteer:
@@ -141,9 +168,19 @@ class CuffSteer:
         self.tripped, self.contact = False, False
         self._names = joint_names(arm)
         self._damping = self.admittance.damping.copy()
+        self._decay, self._max_rate, self._max_offset = (
+            self.admittance.decay,
+            self.admittance.max_rate,
+            STEER['max_offset'],
+        )
+        self.human = 0.0  # steer_human
         self._now = lambda: node.get_clock().now().nanoseconds * 1e-9
         ns = f'/robot/limb/{arm}/'
         self._suppress = node.create_publisher(Empty, ns + 'suppress_cuff_interaction', 1)
+        # While the cuff is held the arm's own contact safety is suppressed (Rethink's suppress_contact_safety):
+        # following moves the arm in ways its torque model does not predict, which it reads as a collision.
+        self.held_overrides_contact = bool(STEER['suppress_contact_while_held'])
+        self._suppress_contact = node.create_publisher(Empty, ns + 'suppress_contact_safety', 1)
         self._state = node.create_publisher(JointState, f'/teleop/{arm}/steer_state', 10)
         node.create_subscription(SEAJointState, ns + 'gravity_compensation_torques', self._on_effort, 10)
         node.create_subscription(CollisionDetectionState, ns + 'collision_detection_state', self._on_contact, 10)
@@ -154,12 +191,19 @@ class CuffSteer:
         share = FloatingPointRange(from_value=0.0, to_value=float(STEER['max_follow']), step=0.0)
         for name in FOLLOW:
             node.declare_parameter(name, float(STEER['follow']), ParameterDescriptor(floating_point_range=[share]))
+        for name, (attribute, low, high) in FOLLOW_LOOP.items():
+            span = FloatingPointRange(from_value=low, to_value=high, step=0.0)
+            value = float(getattr(self.follow, attribute))
+            node.declare_parameter(name, value, ParameterDescriptor(floating_point_range=[span]))
+        human = FloatingPointRange(from_value=0.0, to_value=1.0, step=0.0)
+        node.declare_parameter('steer_human', 0.0, ParameterDescriptor(floating_point_range=[human]))
         node.add_on_set_parameters_callback(self._on_parameters)
 
     @property
     def active(self):
         """A squeeze steers now, rather than giving zero-g: a plan plays and the suppression is sent."""
-        return self.stream.active and not self.tripped and not self.contact
+        contact = self.contact and not (self.held_overrides_contact and self.cuff.squeezed)
+        return self.stream.active and not self.tripped and not contact
 
     @property
     def held(self):
@@ -185,9 +229,14 @@ class CuffSteer:
         self._added = None
 
     def __call__(self, dt, q_plan):
-        """(offset, rate) one period on. The rate is the admittance's: following sends no feedforward."""
-        added, rate = self.admittance.step(dt, self.held)
-        added = added + self.follow.step(dt, q_plan, self.q_measured, self.held)
+        """(offset, rate) one period on: the admittance's, plus the follow loop's (its rate only with feedforward)."""
+        held, a = self.held, self.admittance
+        a.decay = self._decay / (1.0 - self.human) if held and self.human < 1.0 else (np.inf if held else self._decay)
+        a.max_rate = self._max_rate * (1.0 + self.human)
+        a.max_offset = max(self._max_offset * (1.0 + self.human), float(np.abs(a.offset).max()))  # never a step down
+        added, rate = a.step(dt, held)
+        follow, follow_rate = self.follow.step(dt, q_plan, self.q_measured, self.held)
+        added, rate = added + follow, rate + follow_rate
         self._added = (np.array(q_plan, float), added)  # replaced whole: read from the teleop's thread
         return added, rate
 
@@ -215,6 +264,12 @@ class CuffSteer:
             if parameter.name in FOLLOW:
                 self.follow.share[FOLLOW[parameter.name]] = parameter.value
                 self.node.get_logger().info(f'{parameter.name} {parameter.value:.2f}')
+            elif parameter.name in FOLLOW_LOOP:
+                setattr(self.follow, FOLLOW_LOOP[parameter.name][0], float(parameter.value))
+                self.node.get_logger().info(f'{parameter.name} {parameter.value:.2f}')
+            elif parameter.name == 'steer_human':
+                self.human = float(parameter.value)
+                self.node.get_logger().info(f'steer_human {parameter.value:.2f}')
             elif parameter.name in SOFTNESS:
                 joints = SOFTNESS[parameter.name]
                 damping = self.admittance.damping.copy()
@@ -225,7 +280,7 @@ class CuffSteer:
 
     def _on_contact(self, msg):
         contact = bool(msg.collision_state)
-        if contact and not self.contact and self.held:
+        if contact and not self.contact and self.held and not self.held_overrides_contact:
             self.node.get_logger().warning(
                 f'Cuff steering paused: Baxter contact safety, hand torque {np.round(self.hand_torque(), 1)} N m'
             )
@@ -234,6 +289,8 @@ class CuffSteer:
     def _keep_suppressed(self):
         if self.active:
             self._suppress.publish(Empty())
+            if self.held_overrides_contact and self.cuff.squeezed:
+                self._suppress_contact.publish(Empty())
 
     def _on_effort(self, msg):
         i = [msg.name.index(name) for name in self._names]

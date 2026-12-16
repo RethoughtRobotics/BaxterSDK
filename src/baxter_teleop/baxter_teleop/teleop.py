@@ -19,9 +19,10 @@ from .differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
 from .inputs.cuff import Cuff
 from .inputs.keyboard import KeyboardTarget, twist_from_key
 from .inputs.steer import CuffSteer
+from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
-from .outputs.raw_position import JointCommandPublisher, start_raw_position_output
+from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
 from .safety import CommandValidator
@@ -50,6 +51,8 @@ class Teleop:
     joint_accel_scale  scales every use of the joint acceleration limits: the IK's braking toward
                  joint limits, the velocity ramp, and the raw setpoint (whose jerk limit follows).
     """
+
+    torque = False  # see __init__
 
     KEY_SPEEDS = (0.20, 0.8)  # keyboard TCP speeds (m/s, rad/s)
     # VR servo speed caps (m/s, rad/s): above the speeds reached in circle_clockwise_20261001_184937
@@ -82,7 +85,10 @@ class Teleop:
         max_angular_delta=0.200,
         max_delta_jump=0.300,
         gripper_step=2.0,
+        torque=False,
     ):
+        """`torque`: the raw output's setpoints go to /robot/limb/{arm}/torque_target for the robot-side torque
+        loop (ros1/torque_executor.py), which owns the arm and the cuff: the teleop never commands Baxter."""
         if arm not in ('left', 'right'):
             raise ValueError("arm must be 'left' or 'right'")
         if ik not in ('dls', 'bounded'):
@@ -102,6 +108,7 @@ class Teleop:
         self.home = baxter_interface.settings.UNTUCK_POSITIONS[arm]
 
         self.node = node or rclpy.create_node(f'{arm}_arm_ee_teleop')
+        self.torque = torque
         # Kept on the global executor, so rclpy.spin_once (e.g. in Limb waits) no longer adds and
         # removes it, which would discard the callbacks still pending; see _spin_pending.
         self.executor = rclpy.get_global_executor()
@@ -157,7 +164,10 @@ class Teleop:
                 self.joint_acceleration_limits,
                 *self.joint_position_limits,
                 inverse_dynamics=output == 'raw_id',
+                send=TorqueTargetPublisher(self.node, arm, ArmKinematics(arm)) if torque else None,
             )
+            if torque:  # the setpoint must not follow the measured arm: the torque loop would push it on
+                self.raw_output.max_lead = np.inf
 
         # A terminal cannot see key release, so a key stays active for a hold window after
         # each character. The first window covers the OS auto-repeat delay (500 ms default).
@@ -175,7 +185,7 @@ class Teleop:
             max_delta_jump=max_delta_jump,
         )
         self._cuff = None  # inputs.cuff.Cuff while VR teleop runs
-        self._steer = None  # inputs.steer.CuffSteer with --steer
+        self._steer = None  # inputs.steer.CuffSteer with --steer, inputs.stiffness.CuffStiffness with --stiffness
         self._home_requested = False
 
     def _connect_gripper(self, arm):
@@ -281,12 +291,15 @@ class Teleop:
         """Stop the raw setpoint stream, if any, and put the arm on position hold where it is."""
         if self.raw_output is not None:
             self.raw_output.stop()
-        self.limb.exit_control_mode()
+        if not self.torque:
+            self.limb.exit_control_mode()
 
     def go_home(self):
         """Open the gripper (if enabled) and move to the untuck pose (as tuck_arms -u) with a slow,
         blocking move."""
         self._hold()
+        if self.torque:
+            time.sleep(0.2)  # the torque loop lets go after 0.1 s without a target
         if self.drive_gripper and self._gripper_ready:
             self._command_gripper(100.0)
             if self._vr is not None:  # the trigger filter restarts open
@@ -357,7 +370,7 @@ class Teleop:
                 tcp_position, tcp_rotation = self.kinematics.tcp(q_meas)
                 # /teleop/{arm}/tcp stays the measured TCP; the servo closes on _servo_q().
                 self.telemetry.tcp(tcp_position, tcp_rotation)
-                steering = self._steer is not None and self._steer.live(q_meas)
+                steering = self.torque or (self._steer is not None and self._steer.live(q_meas))
                 if self._cuff is not None and self._cuff.squeezed and not steering:
                     # Cuff squeezed: the operator guides the arm in Baxter's zero-g mode. The squeeze
                     # releases the position loop, but the joint controller keeps applying the last
@@ -422,7 +435,14 @@ class Teleop:
         self.spin_target(target, on_key)
 
     def spin_vr(
-        self, target, trigger_topic, b_button_topic, home_button=None, takeover_trigger_topic=None, steer=False
+        self,
+        target,
+        trigger_topic,
+        b_button_topic,
+        home_button=None,
+        takeover_trigger_topic=None,
+        steer=False,
+        stiffness=False,
     ):
         """Follow a VRTarget. The controller's analog trigger sets the gripper opening (released
         open, pulled closed) and its B button sends the arm home (as H), as does the robot button
@@ -431,7 +451,8 @@ class Teleop:
         With a Takeover target, the operator's trigger (takeover_trigger_topic) drives the gripper
         while they drive the arm, and each cycle says on /teleop/{arm}/takeover whether they do. With
         a Nudge target the same while they nudge, said on /teleop/{arm}/nudging, with the offset on
-        /teleop/{arm}/correction_offset. With `steer` a squeeze steers the streaming policy (inputs/steer.py),
+        /teleop/{arm}/correction_offset. With `steer` a squeeze steers the streaming policy (inputs/steer.py, or
+        with `stiffness` softens the arm on it, inputs/stiffness.py),
         said on /teleop/{arm}/steering; the squeeze and the arm's TCP offset from the plan go out every cycle on
         /kinesthetic/{arm}/active and /kinesthetic/{arm}/offset.
         The keyboard keeps gripper/home/ESC."""
@@ -453,7 +474,8 @@ class Teleop:
             self._home_button.state_changed.connect(self._on_home_button)
         self._cuff = Cuff(self.node, self.arm)
         if steer:
-            self._steer = self.raw_output.offset = CuffSteer(self.node, self.arm, self._cuff, self.raw_output)
+            kind = CuffStiffness if stiffness else CuffSteer
+            self._steer = self.raw_output.offset = kind(self.node, self.arm, self._cuff, self.raw_output)
         cuff_was_squeezed = False
 
         def on_cycle():
@@ -470,6 +492,8 @@ class Teleop:
                     # may equal its trigger now and then never be resent.
                     source.restart_opening(self._gripper_target)
                 gripper_source = source
+            if self.torque:
+                self.telemetry.steering(self.raw_output.active)
             if self._steer is not None:
                 self.telemetry.steering(self._steer.active)
                 self.telemetry.kinesthetic(self._steer.held, self._steer.tcp_offset(self.kinematics.tcp))
@@ -477,7 +501,7 @@ class Teleop:
             self._drive_gripper(gripper_source, squeezed, released=cuff_was_squeezed and not squeezed)
             # On release of the cuff Baxter's position hold would pull the arm back to where it was
             # held before. Not streaming (no stroke under way): hold where the hand left it.
-            if cuff_was_squeezed and not squeezed and not target._moving:
+            if cuff_was_squeezed and not squeezed and not target._moving and not self.torque:
                 target.reset()
                 if self.raw_output is not None:
                     self.raw_output.stop()
