@@ -46,6 +46,7 @@ def main():
     p.add_argument('--period', type=float, default=4.0)
     p.add_argument('--slider-port', type=int, default=0, help='UDP port for the share s (torque_slider.py): K (1 - s)')
     p.add_argument('--max-torque', type=float, default=MAX_TORQUE, help='N m per joint')
+    p.add_argument('--rate', type=int, default=1000, help="Hz, Baxter's joint state rate (all of the robot)")
     p.add_argument('--out', default='/tmp/torque_probe.npz')
     a = p.parse_args()
     names = [f'{a.arm}_{j}' for j in JOINTS]
@@ -127,7 +128,7 @@ def main():
         log.append([now, *q, *qd, *effort, *tau, *target, state['s']])
 
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
-    rate.publish(UInt16(1000))
+    rate.publish(UInt16(a.rate))
     time.sleep(1.0)
     now = time.time()
     phase.update(start=now, pulse_end=now + (a.pulse_time if a.pulse else 0.0), end=now + a.pulse_time + a.seconds)
