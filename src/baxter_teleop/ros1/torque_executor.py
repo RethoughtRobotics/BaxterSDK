@@ -1,7 +1,7 @@
 """Robot-side torque loop for one arm. Run in the bridge container (ROS1, next to Baxter).
 
-Follows /robot/limb/<arm>/torque_target (the teleop with --torque) as a spring:
-    tau = clip(K (x - q), MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
+Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint and its motion's torque ff):
+    tau = clip(K (x - q) + (1 - s) ff, MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x returns to the target. No target for 0.1 s: position hold.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
@@ -16,13 +16,14 @@ import rospy
 from baxter_core_msgs.msg import DigitalIOState, JointCommand
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
 D = np.array([6.0] * 4 + [0.3] * 3)  # N m s/rad, on the velocity error
 TRAIL = np.array([0.05] * 4 + [0.025] * 3)  # s, held x behind the arm
 WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
-MAX_PULL = 10.0  # N m, the spring's
+MAX_PULL = 10.0  # N m, the policy's: spring and feedforward
 LIMIT = np.array([25.0] * 4 + [8.0] * 3)  # N m, total
 RETURN = 1.0  # s, released x back to the target
 STALE = 0.1  # s
@@ -48,6 +49,7 @@ def main():
     udp.setblocking(False)
 
     st = {
+        'ff': np.zeros(7),
         'goal': None,
         'goal_at': 0.0,
         'squeezed_at': 0.0,
@@ -60,7 +62,7 @@ def main():
     }
 
     def on_target(msg):
-        st['goal'] = np.array([msg.command[msg.names.index(n)] for n in names])
+        st['goal'], st['ff'] = np.array(msg.positions), np.array(msg.effort)
         st['goal_at'] = time.time()
 
     def on_cuff(msg):
@@ -101,7 +103,7 @@ def main():
         xd = np.clip((x - st['x']) / dt, -2.0, 2.0) if dt > 0 else np.zeros(7)
         st['x'], st['last_goal'] = x, goal
 
-        pull = np.clip(K * (x - q), -MAX_PULL, MAX_PULL)  # damping is never clipped: it brakes when it matters
+        pull = np.clip(K * (x - q) + (1.0 - s) * st['ff'], -MAX_PULL, MAX_PULL)  # damping is never clipped
         tau = np.clip(pull + D * (1.0 - WRIST * s) * (xd - qd), -LIMIT, LIMIT)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         st['n'] += 1
@@ -109,7 +111,7 @@ def main():
             for pub in suppress:
                 pub.publish(Empty())
 
-    rospy.Subscriber(ns + 'torque_target', JointCommand, on_target, queue_size=1, tcp_nodelay=True)
+    rospy.Subscriber(ns + 'torque_target', JointTrajectoryPoint, on_target, queue_size=1, tcp_nodelay=True)
     rospy.Subscriber(f'/robot/digital_io/{a.arm}_lower_cuff/state', DigitalIOState, on_cuff, queue_size=1)
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
     rospy.spin()
