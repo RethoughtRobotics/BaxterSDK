@@ -5,6 +5,8 @@ compensation. Two phases, logged to an .npz:
   pulse    the arm free (zero torque) but for `pulse` N m on one joint for `pulse_time` s: the delay from the first
            torque sent to the joint's first motion is the loop's round trip
   damping  tau = -D qd for `seconds`, the hand on the arm: zero-g with a light drag if the loop is stable
+  circle   with --stiffness K: tau = K (q_target - q) - D qd, q_target the start pose plus a joint circle of
+           --circle rad on s0 (sine) and e1 (cosine minus 1), period --period, its radius ramped in over a period
 Torques are clipped to MAX_TORQUE. On exit it sends one POSITION_MODE command at the measured pose, so the arm holds
 there; with no command at all Baxter's joint_command_timeout does the same.
 """
@@ -30,6 +32,9 @@ def main():
     p.add_argument('--pulse', type=float, default=0.0, help='N m on --pulse-joint before the damping phase')
     p.add_argument('--pulse-joint', default='s0')
     p.add_argument('--pulse-time', type=float, default=0.1)
+    p.add_argument('--stiffness', type=float, default=0.0, help='N m/rad, all joints, toward the target')
+    p.add_argument('--circle', type=float, default=0.0, help='rad, the joint circle radius')
+    p.add_argument('--period', type=float, default=4.0)
     p.add_argument('--out', default='/tmp/torque_probe.npz')
     a = p.parse_args()
     names = [f'{a.arm}_{j}' for j in JOINTS]
@@ -49,14 +54,21 @@ def main():
         state['q'] = q
         if phase['start'] is None or now > phase['end']:
             return
+        if state.get('q0') is None:
+            state['q0'] = q.copy()
+        t = now - phase['start']
+        angle, radius = 2 * np.pi * t / a.period, a.circle * min(t / a.period, 1.0)
+        target = state['q0'].copy()
+        target[0] += radius * np.sin(angle)
+        target[3] += radius * (np.cos(angle) - 1.0)
         tau = np.zeros(7)
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
-            tau = -a.damping * qd
+            tau = a.stiffness * (target - q) - a.damping * qd
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
-        log.append([now, *q, *qd, *effort, *tau])
+        log.append([now, *q, *qd, *effort, *tau, *target])
 
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
     rate.publish(UInt16(1000))
