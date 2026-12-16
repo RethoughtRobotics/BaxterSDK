@@ -5,8 +5,9 @@ compensation. Two phases, logged to an .npz:
   pulse    the arm free (zero torque) but for `pulse` N m on one joint for `pulse_time` s: the delay from the first
            torque sent to the joint's first motion is the loop's round trip
   damping  tau = -D qd for `seconds`, the hand on the arm: zero-g with a light drag if the loop is stable
-  circle   with --stiffness K: tau = K (q_target - q) - D qd, q_target the start pose plus a joint circle of
-           --circle rad on s0 (sine) and e1 (cosine minus 1), period --period, its radius ramped in over a period
+  circle   with --stiffness K: tau = K (target - q) - D qd; the plan is the start pose plus a joint circle of
+           --circle rad on s0 (sine) and e1 (cosine minus 1), period --period, its radius ramped in over a period, and
+           the target follows the plan's deltas (see on_state)
 Torques are clipped to MAX_TORQUE. On exit it sends one POSITION_MODE command at the measured pose, so the arm holds
 there; with no command at all Baxter's joint_command_timeout does the same.
 """
@@ -23,6 +24,7 @@ from std_msgs.msg import Empty, UInt16
 
 MAX_TORQUE = 5.0  # N m per joint
 RELEASE_DEBOUNCE = 0.2  # s, as inputs/cuff.py
+RELAX = 0.05  # s: the held target's lag behind the arm at s = 1, a drag of K RELAX (3 N m s/rad at K 60)
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 
 
@@ -95,14 +97,22 @@ def main():
         state['s'] += float(np.clip((state['share'] if held else 0.0) - state['s'], -step, step))
         state['at'] = now
         angle, radius = 2 * np.pi * t / a.period, a.circle * min(t / a.period, 1.0)
-        target = state['q0'].copy()
-        target[0] += radius * np.sin(angle)
-        target[3] += radius * (np.cos(angle) - 1.0)
+        plan = state['q0'].copy()
+        plan[0] += radius * np.sin(angle)
+        plan[3] += radius * (np.cos(angle) - 1.0)
+        # The policy acts by its deltas: the target takes (1 - s) of each plan step from wherever it is, so the pull is
+        # the plan's motion over one step, never how far the plan has run ahead. Squeezed, the target also relaxes
+        # onto the arm at rate s / RELAX: the hand moves it, and a lagging target is damping, never a lead.
+        if state.get('target') is None:
+            state['target'], state['plan'] = q.copy(), plan
+        target = state['target'] + (1.0 - state['s']) * (plan - state['plan'])
+        target += (q - target) * min(1.0, state['s'] * step / RELAX)
+        state['target'], state['plan'] = target, plan
         tau = np.zeros(7)
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
-            tau = K * (1.0 - state['s']) * (target - q) - D * qd
+            tau = K * (target - q) - D * qd
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
