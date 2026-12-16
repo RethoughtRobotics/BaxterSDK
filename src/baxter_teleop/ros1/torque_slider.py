@@ -1,10 +1,11 @@
-"""A slider for torque_probe.py's share s (0: the spring at full K, 1: damping only), sent over UDP on localhost."""
+"""A slider for torque_probe.py's share s (0: the spring at full K, 1: damping only), sent over UDP on localhost to
+each port given (one probe per arm)."""
 
 import socket
 import sys
 import tkinter as tk
 
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 5005
+ports = [int(port) for port in sys.argv[1:]] or [5005]
 udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 root = tk.Tk()
 root.title('torque share')
@@ -12,7 +13,8 @@ value = tk.DoubleVar(value=0.0)
 
 
 def send():
-    udp.sendto(f'{value.get():.3f}'.encode(), ('127.0.0.1', port))
+    for port in ports:
+        udp.sendto(f'{value.get():.3f}'.encode(), ('127.0.0.1', port))
     root.after(50, send)  # resent at 20 Hz, so a probe started later picks it up
 
 
