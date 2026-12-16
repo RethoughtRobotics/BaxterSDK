@@ -5,7 +5,7 @@ compensation. Two phases, logged to an .npz:
   pulse    the arm free (zero torque) but for `pulse` N m on one joint for `pulse_time` s: the delay from the first
            torque sent to the joint's first motion is the loop's round trip
   damping  tau = -D qd for `seconds`, the hand on the arm: zero-g with a light drag if the loop is stable
-  circle   with --stiffness K: tau = K (target - q) - D qd; the plan is the start pose plus a joint circle of
+  circle   with --stiffness K: tau = K (target - q) + D (target' - qd); the plan is the start pose plus a joint circle of
            --circle rad on s0 (sine) and e1 (cosine minus 1), period --period, its radius ramped in over a period, and
            the target follows the plan's deltas (see on_state)
 Torques are clipped to MAX_TORQUE. On exit it sends one POSITION_MODE command at the measured pose, so the arm holds
@@ -34,7 +34,8 @@ JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--arm', default='left')
-    p.add_argument('--damping', type=float, default=0.0, help='N m s/rad, shoulder and elbow')
+    p.add_argument('--damping', type=float, default=0.0, help='N m s/rad, shoulder (s0, s1)')
+    p.add_argument('--elbow-damping', type=float, default=None, help='N m s/rad, e0, e1 (default: --damping)')
     p.add_argument('--seconds', type=float, default=5.0)
     p.add_argument('--pulse', type=float, default=0.0, help='N m on --pulse-joint before the damping phase')
     p.add_argument('--pulse-joint', default='s0')
@@ -53,7 +54,7 @@ def main():
     # the wrist is far lighter: the same gains ring it ~3x faster, past what the ~28 ms round trip allows
     wrist = lambda value, arm: arm if value is None else value  # noqa: E731
     K = np.r_[[a.stiffness] * 4, [wrist(a.wrist_stiffness, a.stiffness)] * 3]
-    D = np.r_[[a.damping] * 4, [wrist(a.wrist_damping, a.damping)] * 3]
+    D = np.r_[[a.damping] * 2, [wrist(a.elbow_damping, a.damping)] * 2, [wrist(a.wrist_damping, a.damping)] * 3]
     rospy.init_node('torque_probe', anonymous=True, disable_signals=True)
     rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
     command = rospy.Publisher(f'/robot/limb/{a.arm}/joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
@@ -112,13 +113,14 @@ def main():
             state['target'], state['plan'] = q.copy(), plan
         target = state['target'] + (1.0 - state['s']) * (plan - state['plan'])
         target += (q - target) * np.minimum(1.0, state['s'] * step / RELAX)
+        rate = (target - state['target']) / step if step > 0 else np.zeros(7)
         state['target'], state['plan'] = target, plan
         tau = np.zeros(7)
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
             # the wrist's damping fades with s: at 1 only the passive target lag drags it; released it is back in full
-            tau = K * (target - q) - D * (1.0 - WRIST * state['s']) * qd
+            tau = K * (target - q) + D * (1.0 - WRIST * state['s']) * (np.clip(rate, -2.0, 2.0) - qd)
         tau = np.clip(tau, -a.max_torque, a.max_torque)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
