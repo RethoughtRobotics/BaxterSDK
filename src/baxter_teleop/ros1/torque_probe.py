@@ -18,7 +18,7 @@ import numpy as np
 import rospy
 from baxter_core_msgs.msg import JointCommand
 from sensor_msgs.msg import JointState
-from std_msgs.msg import UInt16
+from std_msgs.msg import Empty, UInt16
 
 MAX_TORQUE = 5.0  # N m per joint
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
@@ -41,7 +41,8 @@ def main():
     rospy.init_node('torque_probe', anonymous=True, disable_signals=True)
     rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
     command = rospy.Publisher(f'/robot/limb/{a.arm}/joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
-    log, state = [], {'q': None}
+    suppress_cuff = rospy.Publisher(f'/robot/limb/{a.arm}/suppress_cuff_interaction', Empty, queue_size=1)
+    log, state = [], {'q': None, 'n': 0}
     phase = {'start': None, 'pulse_end': None, 'end': None}
     k = names.index(f'{a.arm}_{a.pulse_joint}')
 
@@ -68,6 +69,9 @@ def main():
             tau = a.stiffness * (target - q) - a.damping * qd
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
+        state['n'] += 1
+        if state['n'] % 20 == 0:  # Baxter's cuff zero-g would override these torques; suppress needs > 5 Hz
+            suppress_cuff.publish(Empty())
         log.append([now, *q, *qd, *effort, *tau, *target])
 
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
