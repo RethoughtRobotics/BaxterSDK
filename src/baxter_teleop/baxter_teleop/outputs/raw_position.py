@@ -167,7 +167,10 @@ class RawPositionOutput:
                 target = target + added
             low, high = self.generator.limits.position_low, self.generator.limits.position_high
             lead = self._measured - self.max_lead, self._measured + self.max_lead
-            setpoint = self.limiter.step(np.clip(target, low, high), *lead)
+            limited = self.limiter.step(np.clip(target, low, high), *lead)
+            # the inverse dynamics feedforward takes the generator's jerk-limited acceleration: the limiter's is
+            # its velocity change over one 5 ms period, so any ripple in the offset reaches Baxter as torque chatter
+            setpoint = Setpoint(limited.position, limited.velocity, setpoint.acceleration)
             if self.offset is not None:
                 self._added = setpoint.position - self.generator.state.position
             self._sent = setpoint.position

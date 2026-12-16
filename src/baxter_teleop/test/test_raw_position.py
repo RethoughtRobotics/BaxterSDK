@@ -233,3 +233,16 @@ def test_the_limiter_reaches_a_reachable_target_at_once_and_stops_on_a_far_one_w
     limiter.reset(np.zeros(7))
     path = np.array([limiter.step(np.full(7, 0.5)).position for _ in range(600)])
     assert np.all(path <= 0.5 + 1e-3) and np.allclose(path[-1], 0.5, atol=1e-6)
+
+
+def test_the_feedforward_acceleration_is_the_generators_however_the_offset_ripples():
+    output, sent, clock = make(stale_after=10.0, max_lead=10.0)
+    rng = np.random.default_rng(1)
+    steer = Steer(np.zeros(7))
+    output.offset = steer
+    output.command(np.full(7, 1.0), Q0)
+    for _ in range(200):
+        steer.added = rng.normal(0.0, 1e-4, 7)  # sensor-level ripple in the offset
+        ticks(output, clock, 1)
+    assert np.all(np.abs([setpoint.acceleration for setpoint in sent]) <= ACC + 1e-6)
+    assert np.allclose(sent[-1].acceleration, output.generator.state.acceleration)
