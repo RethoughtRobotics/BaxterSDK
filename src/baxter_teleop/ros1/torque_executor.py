@@ -4,7 +4,8 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
     tau = clip(K (x - q) + (1 - s) ff, MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
-so the hand moves it. Released, x returns to the target. No target for 0.1 s: position hold.
+so the hand moves it. Released, x returns to the target. x never runs more than MAX_PULL / K ahead of the arm.
+No target for 0.1 s: position hold.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
 
@@ -20,9 +21,9 @@ from std_msgs.msg import Empty
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
-K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
-D = np.array([6.0] * 4 + [0.3] * 3)  # N m s/rad, on the velocity error
-TRAIL = np.array([0.05] * 4 + [0.025] * 3)  # s, held x behind the arm
+K = np.array([130.0] * 4 + [30.0] * 3)  # N m/rad
+D = np.array([6.0] * 4 + [0.5] * 3)  # N m s/rad, on the velocity error
+TRAIL = np.array([0.05] * 4 + [0.01] * 3)  # s, held x behind the arm: a drag of K TRAIL at s = 1
 WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
 MAX_AGE = 0.05  # s, the most a target is carried forward
 MAX_PULL = 10.0  # N m, the policy's: spring and feedforward
@@ -112,6 +113,8 @@ def main():
             x += (q - x) * np.minimum(1.0, s * dt / TRAIL)
         else:
             x += (goal - x) * dt / RETURN
+        reach = MAX_PULL / K  # anti-windup: a blocked arm finds x waiting here, so no whip when it is let go
+        x = q + np.clip(x - q, -reach, reach)
         xd = (1.0 - s) * vel + s * qd  # damping acts on (1 - s) of the plan's velocity error
         st['x'], st['last_goal'] = x, goal
 
