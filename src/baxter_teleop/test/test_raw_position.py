@@ -5,7 +5,7 @@ import time
 import numpy as np
 import pytest
 
-from baxter_teleop.outputs.raw_position import JointCommandPublisher, Limiter, RawPositionOutput
+from baxter_teleop.outputs.raw_position import JointCommandPublisher, Limiter, RawPositionOutput, TorqueTargetPublisher
 from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator
 
 DT = 0.005
@@ -246,3 +246,20 @@ def test_the_feedforward_acceleration_is_the_generators_however_the_offset_rippl
         ticks(output, clock, 1)
     assert np.all(np.abs([setpoint.acceleration for setpoint in sent]) <= ACC + 1e-6)
     assert np.allclose(sent[-1].acceleration, output.generator.state.acceleration)
+
+
+def test_torque_target_carries_the_setpoint_and_the_torque_its_motion_takes(ros_msgs):
+    class Dynamics:
+        def inverse_dynamics(self, q, qd, qdd):
+            return 2.0 * np.asarray(qdd)
+
+    node = FakeNode()
+    output, _, clock = make()
+    output.send = TorqueTargetPublisher(node, 'right', Dynamics())
+    output.command(np.full(7, 0.5), Q0)
+    sp = ticks(output, clock, 5)[-1]
+    point = node.publishers['/robot/limb/right/torque_target'].messages[-1]
+    np.testing.assert_allclose(point.positions, sp.position)
+    np.testing.assert_allclose(point.velocities, sp.velocity)
+    np.testing.assert_allclose(point.effort, 2.0 * sp.acceleration)
+    assert '/robot/limb/right/joint_command' not in node.publishers  # Baxter never sees it

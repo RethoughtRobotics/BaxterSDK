@@ -22,7 +22,7 @@ from .inputs.steer import CuffSteer
 from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
-from .outputs.raw_position import JointCommandPublisher, start_raw_position_output
+from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
 from .safety import CommandValidator
@@ -163,8 +163,8 @@ class Teleop:
                 self.joint_velocity_limits,
                 self.joint_acceleration_limits,
                 *self.joint_position_limits,
-                inverse_dynamics=output == 'raw_id' and not torque,
-                topic='torque_target' if torque else 'joint_command',
+                inverse_dynamics=output == 'raw_id',
+                send=TorqueTargetPublisher(self.node, arm, ArmKinematics(arm)) if torque else None,
             )
             if torque:  # the setpoint must not follow the measured arm: the torque loop would push it on
                 self.raw_output.max_lead = np.inf

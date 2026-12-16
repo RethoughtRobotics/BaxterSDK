@@ -212,7 +212,7 @@ class JointCommandPublisher:
     """`send` for RawPositionOutput: JointCommand(RAW_POSITION_MODE) and, optionally, the inverse
     dynamics feedforward, both for one Baxter arm. ROS message construction only."""
 
-    def __init__(self, node, arm, joint_names, limb_joint_names, inverse_dynamics=True, topic='joint_command'):
+    def __init__(self, node, arm, joint_names, limb_joint_names, inverse_dynamics=True):
         from baxter_core_msgs.msg import JointCommand
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from trajectory_msgs.msg import JointTrajectoryPoint
@@ -227,7 +227,7 @@ class JointCommandPublisher:
         )
         ns = f'/robot/limb/{arm}/'
         self.names = list(joint_names)
-        self._command_pub = node.create_publisher(JointCommand, ns + topic, qos)
+        self._command_pub = node.create_publisher(JointCommand, ns + 'joint_command', qos)
         self._id_pub = (
             node.create_publisher(JointTrajectoryPoint, ns + 'inverse_dynamics_command', qos)
             if inverse_dynamics
@@ -255,11 +255,34 @@ class JointCommandPublisher:
             )
 
 
+class TorqueTargetPublisher:
+    """`send` for the robot-side torque loop (ros1/torque_executor.py): the setpoint and the torque its motion
+    takes, M(q) qdd + C(q, qd) qd (Baxter adds gravity), as one JointTrajectoryPoint in settings.JOINTS order
+    on /robot/limb/{arm}/torque_target. `kinematics` is its own: send runs on the stream's thread."""
+
+    def __init__(self, node, arm, kinematics):
+        from trajectory_msgs.msg import JointTrajectoryPoint
+
+        self._Point, self.kinematics = JointTrajectoryPoint, kinematics
+        self._pub = node.create_publisher(JointTrajectoryPoint, f'/robot/limb/{arm}/torque_target', 1)
+
+    def __call__(self, setpoint: Setpoint) -> None:
+        q, qd, qdd = setpoint.position, setpoint.velocity, setpoint.acceleration
+        self._pub.publish(
+            self._Point(
+                positions=[float(x) for x in q],
+                velocities=[float(x) for x in qd],
+                accelerations=[float(x) for x in qdd],
+                effort=[float(x) for x in self.kinematics.inverse_dynamics(q, qd, qdd)],
+            )
+        )
+
+
 def start_raw_position_output(
-    node, arm, joint_names, limb_joint_names, velocity, acceleration, low, high, inverse_dynamics, topic='joint_command'
+    node, arm, joint_names, limb_joint_names, velocity, acceleration, low, high, inverse_dynamics, send=None
 ):
     """A started RawPositionOutput for one arm, publishing JointCommand (and the inverse dynamics
-    feedforward with inverse_dynamics), within these joint limits (rad/s, rad/s^2, rad)."""
+    feedforward with inverse_dynamics), or through `send` if given, within these joint limits (rad/s, rad/s^2, rad)."""
     acceleration = np.asarray(acceleration, dtype=np.float32)
     limits = JointLimits(
         velocity=np.asarray(velocity, dtype=np.float32),
@@ -268,5 +291,5 @@ def start_raw_position_output(
         position_low=np.asarray(low, dtype=np.float32),
         position_high=np.asarray(high, dtype=np.float32),
     )
-    send = JointCommandPublisher(node, arm, joint_names, limb_joint_names, inverse_dynamics, topic)
+    send = send or JointCommandPublisher(node, arm, joint_names, limb_joint_names, inverse_dynamics)
     return RawPositionOutput(JointSetpointGenerator(limits, 1.0 / RATE), send).start()
