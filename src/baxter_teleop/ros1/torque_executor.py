@@ -4,7 +4,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque) as a spring:
     tau = K (x - q) - D qd,   Baxter adds gravity compensation
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x returns to the target. No target for 0.1 s: position hold.
-s comes from torque_slider.py over UDP.
+s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
 
 import argparse
@@ -15,7 +15,7 @@ import numpy as np
 import rospy
 from baxter_core_msgs.msg import DigitalIOState, JointCommand
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Empty, UInt16
+from std_msgs.msg import Empty
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
@@ -109,12 +109,7 @@ def main():
     rospy.Subscriber(ns + 'torque_target', JointCommand, on_target, queue_size=1, tcp_nodelay=True)
     rospy.Subscriber(f'/robot/digital_io/{a.arm}_lower_cuff/state', DigitalIOState, on_cuff, queue_size=1)
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
-    rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
-    rate.publish(UInt16(1000))
-    try:
-        rospy.spin()
-    finally:
-        rate.publish(UInt16(100))
+    rospy.spin()
 
 
 if __name__ == '__main__':
