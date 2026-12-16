@@ -5,7 +5,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x starts at the arm and returns to the target; the target's steps fade back in over FADE. x never runs more than MAX_PULL / K ahead of the arm.
-No target for 0.1 s: position hold. torque_correction carries (the target, x) while the cuff is held, (the target, the target) otherwise.
+No target for 0.1 s: position hold. An empty target: let go at once, no hold (the sender holds the arm). torque_correction carries (the target, x) while the cuff is held, (the target, the target) otherwise.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
 
@@ -75,6 +75,9 @@ def main():
     }
 
     def on_target(msg):
+        if not msg.positions:  # let go now: the sender commands the arm in position mode from here
+            st['goal'], st['x'] = None, None
+            return
         st['goal'], st['vel'], st['acc'], st['ff'] = (
             np.array(v) for v in (msg.positions, msg.velocities, msg.accelerations, msg.effort)
         )

@@ -275,6 +275,8 @@ class WhileHeld:
             q = np.asarray(self.measured(), dtype=float)
             self._hold = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
         self._was_held = held
+        if self._hold is not None and hasattr(self.held, 'release'):  # until unlatched: a lost message is resent
+            self.held.release()
         (self.held if held else self.free)(self._hold if self._hold is not None and not held else setpoint)
 
     def unlatch(self):
@@ -294,6 +296,11 @@ class TorqueTargetPublisher:
 
         self._Point, self._Duration, self.kinematics = JointTrajectoryPoint, Duration, kinematics
         self._pub = node.create_publisher(JointTrajectoryPoint, f'/robot/limb/{arm}/torque_target', 1)
+
+    def release(self):
+        """Tell the torque loop to let go now (an empty point), not after its stale timeout: position commands
+        follow at once, and the two interleaved switch the arm's controller every few ms."""
+        self._pub.publish(self._Point())
 
     def __call__(self, setpoint: Setpoint) -> None:
         q, qd, qdd = setpoint.position, setpoint.velocity, setpoint.acceleration

@@ -296,3 +296,14 @@ def test_while_held_holds_the_arm_where_the_hand_let_go_until_unlatched():
     send.unlatch()
     send(plan)
     assert free[-1] is plan
+
+
+def test_while_held_tells_the_torque_loop_to_let_go_at_once():
+    released = []
+    state = {'held': True}
+    send = WhileHeld(lambda s: None, lambda s: None, lambda: state['held'], lambda: np.zeros(7))
+    send.held = type('T', (), {'__call__': lambda self, s: None, 'release': lambda self: released.append(1)})()
+    send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
+    state['held'] = False
+    send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
+    assert released
