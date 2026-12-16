@@ -24,7 +24,10 @@ from std_msgs.msg import Empty, UInt16
 
 MAX_TORQUE = 5.0  # N m per joint
 RELEASE_DEBOUNCE = 0.2  # s, as inputs/cuff.py
-RELAX = 0.05  # s: the held target's lag behind the arm at s = 1, a drag of K RELAX (3 N m s/rad at K 60)
+# s: the held target's lag behind the arm at s = 1, a drag of K RELAX (a spring in series with a damper: passive);
+# the wrist's half as long, so its drag at s = 1 is 0.25 N m s/rad at K 10
+RELAX = np.r_[[0.05] * 4, [0.025] * 3]
+WRIST = np.r_[[0.0] * 4, [1.0] * 3]
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 
 
@@ -107,13 +110,14 @@ def main():
         if state.get('target') is None:
             state['target'], state['plan'] = q.copy(), plan
         target = state['target'] + (1.0 - state['s']) * (plan - state['plan'])
-        target += (q - target) * min(1.0, state['s'] * step / RELAX)
+        target += (q - target) * np.minimum(1.0, state['s'] * step / RELAX)
         state['target'], state['plan'] = target, plan
         tau = np.zeros(7)
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
-            tau = K * (target - q) - D * qd
+            # the wrist's damping fades with s: at 1 only the passive target lag drags it; released it is back in full
+            tau = K * (target - q) - D * (1.0 - WRIST * state['s']) * qd
         tau = np.clip(tau, -a.max_torque, a.max_torque)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
