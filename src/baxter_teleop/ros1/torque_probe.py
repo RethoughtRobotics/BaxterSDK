@@ -17,11 +17,12 @@ import time
 
 import numpy as np
 import rospy
-from baxter_core_msgs.msg import JointCommand
+from baxter_core_msgs.msg import DigitalIOState, JointCommand
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty, UInt16
 
 MAX_TORQUE = 5.0  # N m per joint
+RELEASE_DEBOUNCE = 0.2  # s, as inputs/cuff.py
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 
 
@@ -54,7 +55,13 @@ def main():
         rospy.Publisher(f'/robot/limb/{a.arm}/{topic}', Empty, queue_size=1)
         for topic in ('suppress_cuff_interaction', 'suppress_contact_safety', 'suppress_collision_avoidance')
     ]
-    log, state = [], {'q': None, 'n': 0, 'share': 0.0, 's': 0.0, 'at': None}
+    log, state = [], {'q': None, 'n': 0, 'share': 0.0, 's': 0.0, 'at': None, 'squeezed_at': -1.0}
+
+    def on_cuff(msg):
+        if msg.state == DigitalIOState.PRESSED:
+            state['squeezed_at'] = time.time()
+
+    rospy.Subscriber(f'/robot/digital_io/{a.arm}_lower_cuff/state', DigitalIOState, on_cuff, queue_size=1)
     udp = None
     if a.slider_port:
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -81,8 +88,11 @@ def main():
                     state['share'] = min(max(float(udp.recv(64)), 0.0), 1.0)
             except (BlockingIOError, ValueError):
                 pass
-        step = 0.0 if state['at'] is None else now - state['at']  # s follows the slider at 1/s: no spring steps
-        state['s'] += float(np.clip(state['share'] - state['s'], -step, step))
+        # the slider acts only while the cuff is squeezed (released for RELEASE_DEBOUNCE, as the teleop's Cuff); let go,
+        # the spring comes back and holds the arm on the target instead of leaving it to the gravity model's drift
+        held = now - state['squeezed_at'] < RELEASE_DEBOUNCE
+        step = 0.0 if state['at'] is None else now - state['at']  # s moves at 1/s: no spring steps
+        state['s'] += float(np.clip((state['share'] if held else 0.0) - state['s'], -step, step))
         state['at'] = now
         angle, radius = 2 * np.pi * t / a.period, a.circle * min(t / a.period, 1.0)
         target = state['q0'].copy()
