@@ -21,8 +21,8 @@ from std_msgs.msg import Empty
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
-K = np.array([130.0] * 4 + [30.0] * 3)  # N m/rad
-D = np.array([6.0] * 4 + [0.5] * 3)  # N m s/rad, on the velocity error
+K = np.array([130.0] * 4 + [30.0, 30.0, 10.0])  # N m/rad; w2 carries only the gripper: 30 rings it
+D = np.array([6.0] * 4 + [0.5, 0.5, 0.3])  # N m s/rad, on the velocity error
 TRAIL = np.array([0.05] * 4 + [0.01] * 3)  # s, held x behind the arm: a drag of K TRAIL at s = 1
 WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
 MAX_AGE = 0.05  # s, the most a target is carried forward
