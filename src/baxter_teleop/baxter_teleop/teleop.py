@@ -52,6 +52,8 @@ class Teleop:
                  joint limits, the velocity ramp, and the raw setpoint (whose jerk limit follows).
     """
 
+    torque = False  # see __init__
+
     KEY_SPEEDS = (0.20, 0.8)  # keyboard TCP speeds (m/s, rad/s)
     # VR servo speed caps (m/s, rad/s): above the speeds reached in circle_clockwise_20261001_184937
     # (1.46 m/s, 4.1 rad/s) so they rarely bind; the joint velocity limits still do.
@@ -83,7 +85,10 @@ class Teleop:
         max_angular_delta=0.200,
         max_delta_jump=0.300,
         gripper_step=2.0,
+        torque=False,
     ):
+        """`torque`: the raw output's setpoints go to /robot/limb/{arm}/torque_target for the robot-side torque
+        loop (ros1/torque_executor.py), which owns the arm and the cuff: the teleop never commands Baxter."""
         if arm not in ('left', 'right'):
             raise ValueError("arm must be 'left' or 'right'")
         if ik not in ('dls', 'bounded'):
@@ -103,6 +108,7 @@ class Teleop:
         self.home = baxter_interface.settings.UNTUCK_POSITIONS[arm]
 
         self.node = node or rclpy.create_node(f'{arm}_arm_ee_teleop')
+        self.torque = torque
         # Kept on the global executor, so rclpy.spin_once (e.g. in Limb waits) no longer adds and
         # removes it, which would discard the callbacks still pending; see _spin_pending.
         self.executor = rclpy.get_global_executor()
@@ -157,7 +163,8 @@ class Teleop:
                 self.joint_velocity_limits,
                 self.joint_acceleration_limits,
                 *self.joint_position_limits,
-                inverse_dynamics=output == 'raw_id',
+                inverse_dynamics=output == 'raw_id' and not torque,
+                topic='torque_target' if torque else 'joint_command',
             )
 
         # A terminal cannot see key release, so a key stays active for a hold window after
@@ -282,11 +289,15 @@ class Teleop:
         """Stop the raw setpoint stream, if any, and put the arm on position hold where it is."""
         if self.raw_output is not None:
             self.raw_output.stop()
-        self.limb.exit_control_mode()
+        if not self.torque:
+            self.limb.exit_control_mode()
 
     def go_home(self):
         """Open the gripper (if enabled) and move to the untuck pose (as tuck_arms -u) with a slow,
         blocking move."""
+        if self.torque:
+            self.node.get_logger().warning('home is a position move: not with --torque')
+            return
         self._hold()
         if self.drive_gripper and self._gripper_ready:
             self._command_gripper(100.0)
@@ -358,7 +369,7 @@ class Teleop:
                 tcp_position, tcp_rotation = self.kinematics.tcp(q_meas)
                 # /teleop/{arm}/tcp stays the measured TCP; the servo closes on _servo_q().
                 self.telemetry.tcp(tcp_position, tcp_rotation)
-                steering = self._steer is not None and self._steer.live(q_meas)
+                steering = self.torque or (self._steer is not None and self._steer.live(q_meas))
                 if self._cuff is not None and self._cuff.squeezed and not steering:
                     # Cuff squeezed: the operator guides the arm in Baxter's zero-g mode. The squeeze
                     # releases the position loop, but the joint controller keeps applying the last
@@ -480,6 +491,8 @@ class Teleop:
                     # may equal its trigger now and then never be resent.
                     source.restart_opening(self._gripper_target)
                 gripper_source = source
+            if self.torque:
+                self.telemetry.steering(self.raw_output.active)
             if self._steer is not None:
                 self.telemetry.steering(self._steer.active)
                 self.telemetry.kinesthetic(self._steer.held, self._steer.tcp_offset(self.kinematics.tcp))
@@ -487,7 +500,7 @@ class Teleop:
             self._drive_gripper(gripper_source, squeezed, released=cuff_was_squeezed and not squeezed)
             # On release of the cuff Baxter's position hold would pull the arm back to where it was
             # held before. Not streaming (no stroke under way): hold where the hand left it.
-            if cuff_was_squeezed and not squeezed and not target._moving:
+            if cuff_was_squeezed and not squeezed and not target._moving and not self.torque:
                 target.reset()
                 if self.raw_output is not None:
                     self.raw_output.stop()

@@ -212,7 +212,7 @@ class JointCommandPublisher:
     """`send` for RawPositionOutput: JointCommand(RAW_POSITION_MODE) and, optionally, the inverse
     dynamics feedforward, both for one Baxter arm. ROS message construction only."""
 
-    def __init__(self, node, arm, joint_names, limb_joint_names, inverse_dynamics=True):
+    def __init__(self, node, arm, joint_names, limb_joint_names, inverse_dynamics=True, topic='joint_command'):
         from baxter_core_msgs.msg import JointCommand
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from trajectory_msgs.msg import JointTrajectoryPoint
@@ -227,7 +227,7 @@ class JointCommandPublisher:
         )
         ns = f'/robot/limb/{arm}/'
         self.names = list(joint_names)
-        self._command_pub = node.create_publisher(JointCommand, ns + 'joint_command', qos)
+        self._command_pub = node.create_publisher(JointCommand, ns + topic, qos)
         self._id_pub = (
             node.create_publisher(JointTrajectoryPoint, ns + 'inverse_dynamics_command', qos)
             if inverse_dynamics
@@ -256,7 +256,7 @@ class JointCommandPublisher:
 
 
 def start_raw_position_output(
-    node, arm, joint_names, limb_joint_names, velocity, acceleration, low, high, inverse_dynamics
+    node, arm, joint_names, limb_joint_names, velocity, acceleration, low, high, inverse_dynamics, topic='joint_command'
 ):
     """A started RawPositionOutput for one arm, publishing JointCommand (and the inverse dynamics
     feedforward with inverse_dynamics), within these joint limits (rad/s, rad/s^2, rad)."""
@@ -268,5 +268,5 @@ def start_raw_position_output(
         position_low=np.asarray(low, dtype=np.float32),
         position_high=np.asarray(high, dtype=np.float32),
     )
-    send = JointCommandPublisher(node, arm, joint_names, limb_joint_names, inverse_dynamics=inverse_dynamics)
+    send = JointCommandPublisher(node, arm, joint_names, limb_joint_names, inverse_dynamics, topic)
     return RawPositionOutput(JointSetpointGenerator(limits, 1.0 / RATE), send).start()

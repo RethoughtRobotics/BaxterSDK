@@ -1,0 +1,121 @@
+"""Robot-side torque loop for one arm. Run in the bridge container (ROS1, next to Baxter).
+
+Follows /robot/limb/<arm>/torque_target (the teleop with --torque) as a spring:
+    tau = K (x - q) - D qd,   Baxter adds gravity compensation
+x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
+so the hand moves it. Released, x returns to the target. No target for 0.1 s: position hold.
+s comes from torque_slider.py over UDP.
+"""
+
+import argparse
+import socket
+import time
+
+import numpy as np
+import rospy
+from baxter_core_msgs.msg import DigitalIOState, JointCommand
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Empty, UInt16
+
+JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
+K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
+D = np.array([6.0] * 4 + [0.3] * 3)  # N m s/rad
+TRAIL = np.array([0.05] * 4 + [0.025] * 3)  # s, held x behind the arm
+WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
+MAX_TORQUE = 10.0  # N m
+RETURN = 1.0  # s, released x back to the target
+STALE = 0.1  # s
+DEBOUNCE = 0.2  # s
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--arm', default='left')
+    p.add_argument('--slider-port', type=int, default=5005)
+    a = p.parse_args()
+    names = [f'{a.arm}_{j}' for j in JOINTS]
+    ns = f'/robot/limb/{a.arm}/'
+
+    rospy.init_node(f'{a.arm}_torque_executor', disable_signals=True)
+    command = rospy.Publisher(ns + 'joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
+    suppress = [
+        rospy.Publisher(ns + t, Empty, queue_size=1)
+        for t in ('suppress_cuff_interaction', 'suppress_contact_safety', 'suppress_collision_avoidance')
+    ]
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(('127.0.0.1', a.slider_port))
+    udp.setblocking(False)
+
+    st = {
+        'goal': None,
+        'goal_at': 0.0,
+        'squeezed_at': 0.0,
+        'slider': 0.0,
+        's': 0.0,
+        'x': None,
+        'last_goal': None,
+        'at': None,
+        'n': 0,
+    }
+
+    def on_target(msg):
+        st['goal'] = np.array([msg.command[msg.names.index(n)] for n in names])
+        st['goal_at'] = time.time()
+
+    def on_cuff(msg):
+        if msg.state == DigitalIOState.PRESSED:
+            st['squeezed_at'] = time.time()
+
+    def on_state(msg):
+        if names[0] not in msg.name:
+            return
+        i = [msg.name.index(n) for n in names]
+        q, qd = np.array(msg.position)[i], np.array(msg.velocity)[i]
+        now = time.time()
+        dt = 0.0 if st['at'] is None else min(now - st['at'], 0.01)
+        st['at'] = now
+
+        if st['goal'] is None or now - st['goal_at'] > STALE:
+            if st['x'] is not None:
+                command.publish(JointCommand(mode=JointCommand.POSITION_MODE, command=q.tolist(), names=names))
+            st['x'] = None
+            return
+        if st['x'] is None:
+            st['x'], st['last_goal'] = q.copy(), st['goal']
+
+        try:
+            while True:
+                st['slider'] = min(max(float(udp.recv(64)), 0.0), 1.0)
+        except (BlockingIOError, ValueError):
+            pass
+        held = now - st['squeezed_at'] < DEBOUNCE
+        st['s'] += np.clip((st['slider'] if held else 0.0) - st['s'], -dt, dt)
+        s, goal = st['s'], st['goal']
+
+        x = st['x'] + (1.0 - s) * (goal - st['last_goal'])
+        if held:
+            x += (q - x) * np.minimum(1.0, s * dt / TRAIL)
+        else:
+            x += (goal - x) * dt / RETURN
+        st['x'], st['last_goal'] = x, goal
+
+        tau = np.clip(K * (x - q) - D * (1.0 - WRIST * s) * qd, -MAX_TORQUE, MAX_TORQUE)
+        command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
+        st['n'] += 1
+        if st['n'] % 20 == 0:
+            for pub in suppress:
+                pub.publish(Empty())
+
+    rospy.Subscriber(ns + 'torque_target', JointCommand, on_target, queue_size=1, tcp_nodelay=True)
+    rospy.Subscriber(f'/robot/digital_io/{a.arm}_lower_cuff/state', DigitalIOState, on_cuff, queue_size=1)
+    rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
+    rate = rospy.Publisher('/robot/joint_state_publish_rate', UInt16, queue_size=1, latch=True)
+    rate.publish(UInt16(1000))
+    try:
+        rospy.spin()
+    finally:
+        rate.publish(UInt16(100))
+
+
+if __name__ == '__main__':
+    main()
