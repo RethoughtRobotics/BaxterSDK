@@ -12,6 +12,7 @@ there; with no command at all Baxter's joint_command_timeout does the same.
 """
 
 import argparse
+import socket
 import time
 
 import numpy as np
@@ -37,6 +38,7 @@ def main():
     p.add_argument('--wrist-damping', type=float, default=None, help='N m s/rad, wrist (default: --damping)')
     p.add_argument('--circle', type=float, default=0.0, help='rad, the joint circle radius')
     p.add_argument('--period', type=float, default=4.0)
+    p.add_argument('--slider-port', type=int, default=0, help='UDP port for the share s (torque_slider.py): K (1 - s)')
     p.add_argument('--out', default='/tmp/torque_probe.npz')
     a = p.parse_args()
     names = [f'{a.arm}_{j}' for j in JOINTS]
@@ -52,7 +54,12 @@ def main():
         rospy.Publisher(f'/robot/limb/{a.arm}/{topic}', Empty, queue_size=1)
         for topic in ('suppress_cuff_interaction', 'suppress_contact_safety', 'suppress_collision_avoidance')
     ]
-    log, state = [], {'q': None, 'n': 0}
+    log, state = [], {'q': None, 'n': 0, 'share': 0.0, 's': 0.0, 'at': None}
+    udp = None
+    if a.slider_port:
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(('127.0.0.1', a.slider_port))
+        udp.setblocking(False)
     phase = {'start': None, 'pulse_end': None, 'end': None}
     k = names.index(f'{a.arm}_{a.pulse_joint}')
 
@@ -68,6 +75,15 @@ def main():
         if state.get('q0') is None:
             state['q0'] = q.copy()
         t = now - phase['start']
+        if udp is not None:
+            try:
+                while True:
+                    state['share'] = min(max(float(udp.recv(64)), 0.0), 1.0)
+            except (BlockingIOError, ValueError):
+                pass
+        step = 0.0 if state['at'] is None else now - state['at']  # s follows the slider at 1/s: no spring steps
+        state['s'] += float(np.clip(state['share'] - state['s'], -step, step))
+        state['at'] = now
         angle, radius = 2 * np.pi * t / a.period, a.circle * min(t / a.period, 1.0)
         target = state['q0'].copy()
         target[0] += radius * np.sin(angle)
@@ -76,14 +92,14 @@ def main():
         if now < phase['pulse_end']:
             tau[k] = a.pulse
         else:
-            tau = K * (target - q) - D * qd
+            tau = K * (1.0 - state['s']) * (target - q) - D * qd
         tau = np.clip(tau, -MAX_TORQUE, MAX_TORQUE)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
         state['n'] += 1
         if state['n'] % 20 == 0:  # Baxter's suppress topics need more than 5 Hz
             for publisher in suppress:
                 publisher.publish(Empty())
-        log.append([now, *q, *qd, *effort, *tau, *target])
+        log.append([now, *q, *qd, *effort, *tau, *target, state['s']])
 
     rospy.Subscriber('/robot/joint_states', JointState, on_state, queue_size=1, tcp_nodelay=True)
     rate.publish(UInt16(1000))
