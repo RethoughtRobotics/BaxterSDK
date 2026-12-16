@@ -4,7 +4,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
     tau = clip(K (x - q) + (1 - s) ff, MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
-so the hand moves it. Released, x starts at the arm and returns to the target. x never runs more than MAX_PULL / K ahead of the arm.
+so the hand moves it. Released, x starts at the arm and returns to the target; the target's steps fade back in over FADE. x never runs more than MAX_PULL / K ahead of the arm.
 No target for 0.1 s: position hold.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
@@ -28,6 +28,7 @@ WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
 MAX_AGE = 0.05  # s, the most a target is carried forward
 MAX_PULL = 10.0  # N m, the policy's: spring and feedforward
 LIMIT = np.array([25.0] * 4 + [8.0] * 3)  # N m, total
+FADE = 2.0  # s, the plan's steps fade back in after a release
 RETURN = 2.0  # s, time constant of released x back to the target
 STALE = 0.1  # s
 DEBOUNCE = 0.2  # s
@@ -67,6 +68,7 @@ def main():
         'at': None,
         'suppressed_at': 0.0,
         'held': False,
+        'fade': 1.0,
     }
 
     def on_target(msg):
@@ -104,7 +106,7 @@ def main():
             pass
         held = now - st['squeezed_at'] < DEBOUNCE
         if st['held'] and not held:
-            st['x'] = q.copy()  # every release starts where the hand let go, at any s
+            st['x'], st['fade'] = q.copy(), 0.0  # every release starts where the hand let go, at any s
         st['held'] = held
         st['s'] += np.clip((st['slider'] if held else 0.0) - st['s'], -dt, dt)
         s = st['s']
@@ -113,7 +115,8 @@ def main():
         vel = st['vel'] + st['acc'] * age
 
         last = goal if st['last_goal'] is None else st['last_goal']
-        x = st['x'] + (1.0 - s) * (goal - last)
+        st['fade'] = min(st['fade'] + dt / FADE, 1.0)  # a plan's jump after a release arrives by RETURN instead
+        x = st['x'] + (1.0 - s) * st['fade'] * (goal - last)
         if held:
             x += (q - x) * np.minimum(1.0, s * dt / TRAIL)
         else:
