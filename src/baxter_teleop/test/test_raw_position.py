@@ -12,7 +12,7 @@ from baxter_teleop.outputs.raw_position import (
     TorqueTargetPublisher,
     WhileHeld,
 )
-from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator
+from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator, Setpoint
 
 DT = 0.005
 VEL = np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2])
@@ -280,3 +280,19 @@ def test_while_held_sends_to_the_torque_loop_only_while_the_cuff_is_held():
     cuff['held'] = False
     send('c')
     assert free == ['a', 'c'] and held == ['b']
+
+
+def test_while_held_holds_the_arm_where_the_hand_let_go_until_unlatched():
+    """The setpoint playing at the let-go is the plan's, not the arm's: position mode gets the arm's joints."""
+    free, held, state = [], [], {'held': True}
+    arm = np.full(7, 0.3)
+    send = WhileHeld(free.append, held.append, lambda: state['held'], lambda: arm)
+    plan = Setpoint(np.full(7, 0.8), np.ones(7), np.zeros(7))
+    send(plan)
+    state['held'] = False
+    send(plan)
+    send(plan)
+    assert len(held) == 1 and all(np.array_equal(s.position, arm) and not s.velocity.any() for s in free)
+    send.unlatch()
+    send(plan)
+    assert free[-1] is plan

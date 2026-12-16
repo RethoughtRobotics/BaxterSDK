@@ -25,6 +25,7 @@ from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
+from .replay import Trajectory
 from .safety import CommandValidator, HeadKeepOut
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
@@ -151,6 +152,7 @@ class Teleop:
         )
         self.velocity_output = VelocityOutput(self.limb, self.joint_names, self.joint_acceleration_limits, self.dt)
         self.raw_output = None
+        self._release_hold = False  # a let-go hold is playing (--input plan --torque): no position hold over it
         # With `torque`, a played plan (output 'replay') stays in position mode, which carries any payload, and
         # goes to the torque loop only while the cuff is held; any other output goes to the torque loop throughout.
         self.torque_when_held = torque and output == 'replay'
@@ -158,7 +160,9 @@ class Teleop:
             send = JointCommandPublisher(self.node, arm, self.joint_names, self.limb.joint_names())
             if torque:
                 torque_send = TorqueTargetPublisher(self.node, arm, ArmKinematics(arm))
-                send = WhileHeld(send, torque_send, lambda: self._cuff is not None and self._cuff.squeezed)
+                # No debounce: unheld, torque mode cannot carry a payload, so position takes over at once.
+                send = WhileHeld(send, torque_send, lambda: self._cuff is not None and self._cuff.held, self._current_q)
+                self._while_held, self._release_hold = send, False
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
             self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
             self.raw_output.start()
@@ -400,8 +404,8 @@ class Teleop:
                         self.telemetry.goal(target.goal)
                     if plan is not None:
                         self.raw_output.play(*plan)
-                        moving = True
-                    elif moving:
+                        moving, self._release_hold = True, False
+                    elif moving and not self._release_hold:  # a let-go's hold plays until the next plan
                         self._hold()
                         moving = False
                     continue
@@ -485,10 +489,10 @@ class Teleop:
         if steer:
             kind = CuffStiffness if stiffness else CuffSteer
             self._steer = self.raw_output.offset = kind(self.node, self.arm, self._cuff, self.raw_output)
-        cuff_was_squeezed = False
+        cuff_was_squeezed = cuff_was_held = False
 
         def on_cycle():
-            nonlocal cuff_was_squeezed, gripper_source
+            nonlocal cuff_was_squeezed, cuff_was_held, gripper_source
             if hand is not None:
                 active = target.active
                 if isinstance(target, Nudge):
@@ -511,12 +515,27 @@ class Teleop:
             # On release of the cuff Baxter's position hold would pull the arm back to where it was
             # held before. Not streaming (no stroke under way): hold where the hand left it.
             # Torque only while held: released, the plan restarts from where the hand left the arm, in position mode.
-            if cuff_was_squeezed and not squeezed and (self.torque_when_held or not target._moving and not self.torque):
+            held = self._cuff.held
+            if self.torque_when_held and cuff_was_held and not held:
+                # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
+                # plan fades in from there over FADE.
+                target.reset()
+                q = self._current_q()
+                self.raw_output.play(Trajectory(np.array([0.0, 1.0]), np.vstack([q, q])), self.raw_output.clock())
+                self._while_held.unlatch()
+                self._release_hold = True
+            elif (
+                cuff_was_squeezed
+                and not squeezed
+                and not self.torque_when_held
+                and not target._moving
+                and not self.torque
+            ):
                 target.reset()
                 if self.raw_output is not None:
                     self.raw_output.stop()
                 self.limb.set_joint_positions(self.limb.joint_angles())
-            cuff_was_squeezed = squeezed
+            cuff_was_squeezed, cuff_was_held = squeezed, held
             home = controller.take_b_press() | self._home_requested
             self._home_requested = False
             return 'h' if home else None

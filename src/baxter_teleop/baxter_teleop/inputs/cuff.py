@@ -36,6 +36,11 @@ class Cuff:
             self._last_closed = now
         return now - self._last_closed < RELEASE_DEBOUNCE
 
+    @property
+    def held(self):
+        """Squeezed now, with no debounce: the hand's own state, for what must stop the instant it lets go."""
+        return bool(self._squeeze.state)
+
     def take_button(self):
         """The gripper button pressed since the last call ('close', 'open'), or None."""
         pressed, self._pressed = self._pressed, None

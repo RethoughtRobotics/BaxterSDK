@@ -257,13 +257,28 @@ class JointCommandPublisher:
 
 class WhileHeld:
     """`send` that goes to `held` while `is_held()` and to `free` otherwise: a plan played in position mode, and
-    through the robot-side torque loop while the operator holds the cuff (shared by the torque slider there)."""
+    through the robot-side torque loop while the operator holds the cuff (shared by the torque slider there).
 
-    def __init__(self, free, held, is_held):
-        self.free, self.held, self.is_held = free, held, is_held
+    The moment the hand lets go, the setpoint playing is where the plan is, not the arm: sent in position mode it
+    would yank the arm there. So from that moment `free` gets a hold at `measured()` (the arm's joints) instead,
+    until unlatch(): the caller has put a hold at the arm in the stream by then, and later plans fade in from it."""
+
+    def __init__(self, free, held, is_held, measured=None):
+        self.free, self.held, self.is_held, self.measured = free, held, is_held, measured
+        self._was_held, self._hold = False, None
 
     def __call__(self, setpoint: Setpoint) -> None:
-        (self.held if self.is_held() else self.free)(setpoint)
+        held = self.is_held()
+        if held:
+            self._hold = None
+        elif self._was_held and self.measured is not None:
+            q = np.asarray(self.measured(), dtype=float)
+            self._hold = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
+        self._was_held = held
+        (self.held if held else self.free)(self._hold if self._hold is not None and not held else setpoint)
+
+    def unlatch(self):
+        self._hold = None
 
 
 class TorqueTargetPublisher:

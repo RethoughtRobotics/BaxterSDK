@@ -161,7 +161,8 @@ class PlanTarget:
             else:  # nothing playing (the first plan, or after a hold or a cuff release): leave the arm from rest
                 rest = np.zeros_like(q_measured, dtype=float)
                 span = FADE if self._let_go else BLEND
-                played = (Continued(played[0], now - played[1], q_measured, rest, rest, span), played[1])
+                start = q_measured if q_playing is None else q_playing  # the hold playing, if any
+                played = (Continued(played[0], now - played[1], start, rest, rest, span), played[1])
                 self._let_go = False
             self._played = (path, played)
             self._history = [*past, (t[0], q[0])]
