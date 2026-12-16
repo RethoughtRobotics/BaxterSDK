@@ -5,7 +5,7 @@ import time
 import numpy as np
 import pytest
 
-from baxter_teleop.outputs.raw_position import JointCommandPublisher, RawPositionOutput
+from baxter_teleop.outputs.raw_position import JointCommandPublisher, Limiter, RawPositionOutput
 from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator
 
 DT = 0.005
@@ -101,7 +101,8 @@ def test_setpoint_never_leads_the_measured_arm_by_more_than_max_lead():
     output, sent, clock = make(max_lead=0.1, stale_after=10.0)
     output.command(np.full(7, 1.0), Q0)  # the arm is blocked: measured stays at Q0
     ticks(output, clock, 200)
-    assert np.all(np.abs(np.array([s.position for s in sent]) - Q0) <= 0.1 + 1e-12)
+    # what is sent brakes onto the bound: within a period's rounding (16 urad here)
+    assert np.all(np.abs(np.array([s.position for s in sent]) - Q0) <= 0.1 + 1e-4)
 
 
 def test_thread_streams_at_the_generator_rate_and_closes():
@@ -183,7 +184,7 @@ def test_an_offset_is_sent_but_never_enters_the_setpoint_the_servo_closes_on():
     output, sent, clock = make(stale_after=10.0)
     output.offset = Steer(np.r_[0.05, np.zeros(6)])
     output.command(np.zeros(7), Q0)
-    ticks(output, clock, 5)
+    ticks(output, clock, 100)  # the limiter takes the 0.05 rad step in about 0.22 s
     assert np.allclose(sent[-1].position, Q0 + [0.05, 0, 0, 0, 0, 0, 0])  # Baxter gets the offset
     assert np.allclose(output.position, Q0)  # the pose servo does not: it would undo it
     assert np.allclose(output.commanded, sent[-1].position)  # steering checks the arm against this
@@ -208,3 +209,27 @@ def test_an_arm_steered_off_by_the_offset_does_not_move_the_setpoint():
 
     steered = run(np.r_[0.3, np.zeros(6)])  # steered further than max_lead
     assert np.allclose(steered, run(np.zeros(7)))
+
+
+def test_a_jumping_offset_never_takes_what_is_sent_past_the_velocity_and_acceleration_limits():
+    output, sent, clock = make(stale_after=10.0, max_lead=10.0)
+    rng = np.random.default_rng(0)
+    steer = Steer(np.zeros(7))
+    output.offset = steer
+    output.command(np.full(7, 1.0), Q0)  # the plan moves too
+    for _ in range(400):
+        steer.added = rng.uniform(-0.3, 0.3, 7) if rng.random() < 0.05 else steer.added
+        ticks(output, clock, 1)
+    q = np.array([setpoint.position for setpoint in sent])
+    v = np.diff(q, axis=0) / DT
+    assert np.all(np.abs(v) <= VEL + 1e-9)
+    assert np.all(np.abs(np.diff(v, axis=0)) / DT <= ACC + 1e-6)
+
+
+def test_the_limiter_reaches_a_reachable_target_at_once_and_stops_on_a_far_one_without_overshoot():
+    limiter = Limiter(VEL, ACC, DT)
+    limiter.reset(np.zeros(7))
+    assert np.allclose(limiter.step(np.full(7, 1e-5)).position, 1e-5)  # within one period's reach
+    limiter.reset(np.zeros(7))
+    path = np.array([limiter.step(np.full(7, 0.5)).position for _ in range(600)])
+    assert np.all(path <= 0.5 + 1e-3) and np.allclose(path[-1], 0.5, atol=1e-6)
