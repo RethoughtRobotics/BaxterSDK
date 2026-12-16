@@ -31,6 +31,7 @@ LIMIT = np.array([25.0] * 4 + [8.0] * 3)  # N m, total
 RETURN = 1.0  # s, released x back to the target
 STALE = 0.1  # s
 DEBOUNCE = 0.2  # s
+SUPPRESS = 0.05  # s, Baxter drops a suppression after 0.2 s without one
 
 
 def main():
@@ -64,7 +65,7 @@ def main():
         'x': None,
         'last_goal': None,
         'at': None,
-        'n': 0,
+        'suppressed_at': 0.0,
         'held': False,
     }
 
@@ -125,8 +126,8 @@ def main():
         pull = np.clip(K * (x - q) + (1.0 - s) * st['ff'], -MAX_PULL, MAX_PULL)  # damping is never clipped
         tau = np.clip(pull + D * (1.0 - WRIST * s) * (xd - qd), -LIMIT, LIMIT)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
-        st['n'] += 1
-        if st['n'] % 20 == 0:
+        if now - st['suppressed_at'] > SUPPRESS:
+            st['suppressed_at'] = now
             for pub in suppress:
                 pub.publish(Empty())
 
