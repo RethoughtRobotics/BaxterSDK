@@ -258,22 +258,27 @@ class JointCommandPublisher:
 class TorqueTargetPublisher:
     """`send` for the robot-side torque loop (ros1/torque_executor.py): the setpoint and the torque its motion
     takes, M(q) qdd + C(q, qd) qd (Baxter adds gravity), as one JointTrajectoryPoint in settings.JOINTS order
-    on /robot/limb/{arm}/torque_target. `kinematics` is its own: send runs on the stream's thread."""
+    on /robot/limb/{arm}/torque_target. time_from_start carries the wall time it was made (the executor runs on
+    this machine's clock), so the executor can bring it up to its own time. `kinematics` is its own: send runs on
+    the stream's thread."""
 
     def __init__(self, node, arm, kinematics):
+        from builtin_interfaces.msg import Duration
         from trajectory_msgs.msg import JointTrajectoryPoint
 
-        self._Point, self.kinematics = JointTrajectoryPoint, kinematics
+        self._Point, self._Duration, self.kinematics = JointTrajectoryPoint, Duration, kinematics
         self._pub = node.create_publisher(JointTrajectoryPoint, f'/robot/limb/{arm}/torque_target', 1)
 
     def __call__(self, setpoint: Setpoint) -> None:
         q, qd, qdd = setpoint.position, setpoint.velocity, setpoint.acceleration
+        now = time.time_ns()
         self._pub.publish(
             self._Point(
                 positions=[float(x) for x in q],
                 velocities=[float(x) for x in qd],
                 accelerations=[float(x) for x in qdd],
                 effort=[float(x) for x in self.kinematics.inverse_dynamics(q, qd, qdd)],
+                time_from_start=self._Duration(sec=now // 1_000_000_000, nanosec=now % 1_000_000_000),
             )
         )
 

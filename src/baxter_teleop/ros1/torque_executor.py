@@ -2,6 +2,7 @@
 
 Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint and its motion's torque ff):
     tau = clip(K (x - q) + (1 - s) ff, MAX_PULL) + D (x' - qd),   Baxter adds gravity compensation
+The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x returns to the target. No target for 0.1 s: position hold.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
@@ -23,6 +24,7 @@ K = np.array([130.0] * 4 + [10.0] * 3)  # N m/rad
 D = np.array([6.0] * 4 + [0.3] * 3)  # N m s/rad, on the velocity error
 TRAIL = np.array([0.05] * 4 + [0.025] * 3)  # s, held x behind the arm
 WRIST = np.array([0.0] * 4 + [1.0] * 3)  # wrist damping fades with s
+MAX_AGE = 0.05  # s, the most a target is carried forward
 MAX_PULL = 10.0  # N m, the policy's: spring and feedforward
 LIMIT = np.array([25.0] * 4 + [8.0] * 3)  # N m, total
 RETURN = 1.0  # s, released x back to the target
@@ -49,6 +51,9 @@ def main():
     udp.setblocking(False)
 
     st = {
+        'vel': np.zeros(7),
+        'acc': np.zeros(7),
+        'made': 0.0,
         'ff': np.zeros(7),
         'goal': None,
         'goal_at': 0.0,
@@ -62,7 +67,10 @@ def main():
     }
 
     def on_target(msg):
-        st['goal'], st['ff'] = np.array(msg.positions), np.array(msg.effort)
+        st['goal'], st['vel'], st['acc'], st['ff'] = (
+            np.array(v) for v in (msg.positions, msg.velocities, msg.accelerations, msg.effort)
+        )
+        st['made'] = msg.time_from_start.to_sec()
         st['goal_at'] = time.time()
 
     def on_cuff(msg):
@@ -84,7 +92,7 @@ def main():
             st['x'] = None
             return
         if st['x'] is None:
-            st['x'], st['last_goal'] = q.copy(), st['goal']
+            st['x'], st['last_goal'] = q.copy(), None
 
         try:
             while True:
@@ -93,14 +101,18 @@ def main():
             pass
         held = now - st['squeezed_at'] < DEBOUNCE
         st['s'] += np.clip((st['slider'] if held else 0.0) - st['s'], -dt, dt)
-        s, goal = st['s'], st['goal']
+        s = st['s']
+        age = min(max(now - st['made'], 0.0), MAX_AGE)
+        goal = st['goal'] + st['vel'] * age + 0.5 * st['acc'] * age**2
+        vel = st['vel'] + st['acc'] * age
 
-        x = st['x'] + (1.0 - s) * (goal - st['last_goal'])
+        last = goal if st['last_goal'] is None else st['last_goal']
+        x = st['x'] + (1.0 - s) * (goal - last)
         if held:
             x += (q - x) * np.minimum(1.0, s * dt / TRAIL)
         else:
             x += (goal - x) * dt / RETURN
-        xd = np.clip((x - st['x']) / dt, -2.0, 2.0) if dt > 0 else np.zeros(7)
+        xd = (1.0 - s) * vel + s * qd  # damping acts on (1 - s) of the plan's velocity error
         st['x'], st['last_goal'] = x, goal
 
         pull = np.clip(K * (x - q) + (1.0 - s) * st['ff'], -MAX_PULL, MAX_PULL)  # damping is never clipped
