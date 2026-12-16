@@ -22,10 +22,10 @@ from .inputs.steer import CuffSteer
 from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
-from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, start_raw_position_output
-from .outputs.replay_stream import ReplayStream
+from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
+from .outputs.replay_stream import SPEED_RATIO, ReplayStream
 from .outputs.velocity import VelocityOutput
-from .safety import CommandValidator
+from .safety import CommandValidator, HeadKeepOut
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
 
@@ -88,7 +88,7 @@ class Teleop:
         torque=False,
     ):
         """`torque`: the raw output's setpoints go to /robot/limb/{arm}/torque_target for the robot-side torque
-        loop (ros1/torque_executor.py), which owns the arm and the cuff: the teleop never commands Baxter."""
+        loop (torque_executor.py in the baxter-zenoh bridge container), which owns the arm and the cuff: the teleop never commands Baxter."""
         if arm not in ('left', 'right'):
             raise ValueError("arm must be 'left' or 'right'")
         if ik not in ('dls', 'bounded'):
@@ -151,9 +151,26 @@ class Teleop:
         )
         self.velocity_output = VelocityOutput(self.limb, self.joint_names, self.joint_acceleration_limits, self.dt)
         self.raw_output = None
+        self._release_hold = False  # a let-go hold is playing (--input plan --torque): no position hold over it
+        # With `torque`, a played plan (output 'replay') stays in position mode, which carries any payload, and
+        # goes to the torque loop only while the cuff is held; any other output goes to the torque loop throughout.
+        self.torque_when_held = torque and output == 'replay'
         if output == 'replay':
             send = JointCommandPublisher(self.node, arm, self.joint_names, self.limb.joint_names())
-            self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9).start()
+            if torque:
+                torque_send = TorqueTargetPublisher(self.node, arm, ArmKinematics(arm))
+                # No debounce: unheld, torque mode cannot carry a payload, so position takes over at once.
+                send = WhileHeld(
+                    send,
+                    torque_send,
+                    lambda: self._cuff is not None and self._cuff.held,
+                    self._current_q,
+                    SPEED_RATIO * np.asarray(LIMITS.velocity),
+                )
+                self._while_held, self._release_hold = send, False
+            self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
+            self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
+            self.raw_output.start()
         elif output != 'velocity':
             self.raw_output = start_raw_position_output(
                 self.node,
@@ -185,6 +202,7 @@ class Teleop:
             max_delta_jump=max_delta_jump,
         )
         self._cuff = None  # inputs.cuff.Cuff while VR teleop runs
+        self._gripper_reset_at = -np.inf  # monotonic time of the last automatic gripper reset
         self._steer = None  # inputs.steer.CuffSteer with --steer, inputs.stiffness.CuffStiffness with --stiffness
         self._home_requested = False
 
@@ -291,7 +309,7 @@ class Teleop:
         """Stop the raw setpoint stream, if any, and put the arm on position hold where it is."""
         if self.raw_output is not None:
             self.raw_output.stop()
-        if not self.torque:
+        if not self.torque or self.torque_when_held:
             self.limb.exit_control_mode()
 
     def go_home(self):
@@ -391,8 +409,8 @@ class Teleop:
                         self.telemetry.goal(target.goal)
                     if plan is not None:
                         self.raw_output.play(*plan)
-                        moving = True
-                    elif moving:
+                        moving, self._release_hold = True, False
+                    elif moving and not self._release_hold:  # a let-go's hold plays until the next plan
                         self._hold()
                         moving = False
                     continue
@@ -476,10 +494,10 @@ class Teleop:
         if steer:
             kind = CuffStiffness if stiffness else CuffSteer
             self._steer = self.raw_output.offset = kind(self.node, self.arm, self._cuff, self.raw_output)
-        cuff_was_squeezed = False
+        cuff_was_squeezed = cuff_was_held = False
 
         def on_cycle():
-            nonlocal cuff_was_squeezed, gripper_source
+            nonlocal cuff_was_squeezed, cuff_was_held, gripper_source
             if hand is not None:
                 active = target.active
                 if isinstance(target, Nudge):
@@ -493,7 +511,7 @@ class Teleop:
                     source.restart_opening(self._gripper_target)
                 gripper_source = source
             if self.torque:
-                self.telemetry.steering(self.raw_output.active)
+                self.telemetry.steering(self.raw_output.active and (self._cuff.squeezed or not self.torque_when_held))
             if self._steer is not None:
                 self.telemetry.steering(self._steer.active)
                 self.telemetry.kinesthetic(self._steer.held, self._steer.tcp_offset(self.kinematics.tcp))
@@ -501,12 +519,27 @@ class Teleop:
             self._drive_gripper(gripper_source, squeezed, released=cuff_was_squeezed and not squeezed)
             # On release of the cuff Baxter's position hold would pull the arm back to where it was
             # held before. Not streaming (no stroke under way): hold where the hand left it.
-            if cuff_was_squeezed and not squeezed and not target._moving and not self.torque:
+            # Torque only while held: released, the plan restarts from where the hand left the arm, in position mode.
+            held = self._cuff.held
+            if self.torque_when_held and cuff_was_held and not held:
+                # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
+                # plan fades in from there over FADE.
+                target.reset()
+                self.raw_output.hold_at(self._current_q())
+                self._while_held.unlatch()
+                self._release_hold = True
+            elif (
+                cuff_was_squeezed
+                and not squeezed
+                and not self.torque_when_held
+                and not target._moving
+                and not self.torque
+            ):
                 target.reset()
                 if self.raw_output is not None:
                     self.raw_output.stop()
                 self.limb.set_joint_positions(self.limb.joint_angles())
-            cuff_was_squeezed = squeezed
+            cuff_was_squeezed, cuff_was_held = squeezed, held
             home = controller.take_b_press() | self._home_requested
             self._home_requested = False
             return 'h' if home else None
@@ -519,6 +552,13 @@ class Teleop:
         policy runtime echoes every gripper command back as its trigger, so a trigger filter running
         then would chase its own output and stop a button's motion after one step. On release the
         filter restarts from the cuff's last command."""
+        if self.gripper is not None and self.gripper.error() and time.monotonic() - self._gripper_reset_at > 1.0:
+            # A gripper error (e.g. under voltage) makes it ignore every command, the cuff's buttons too, until a
+            # reset: clear it at once, then command the opening again.
+            self._gripper_reset_at = time.monotonic()
+            self.node.get_logger().warn('Gripper error, resetting it')
+            self.gripper.reset(block=False)
+            source.restart_opening(self._gripper_target if self._gripper_target is not None else 100.0)
         if released and self._gripper_target is not None:
             source.restart_opening(self._gripper_target)
         if self.drive_gripper and self._gripper_ready and not squeezed:

@@ -17,11 +17,12 @@ class Node:
         self.callbacks[topic] = callback
 
 
-def openings(values, binary):
+def openings(values, binary, hold=0.0):
     """The opening commanded after each trigger value (None: nothing new to send)."""
     node = Node()
     controller = VRController(node, '/policy/left/trigger', None, binary=binary)
     controller.smoothing, controller.min_period = 1e-9, 0.0  # each value's goal is sent at once
+    controller.HOLD = hold
     result = []
     for value in values:
         node.callbacks['/policy/left/trigger'](SimpleNamespace(data=value))
@@ -64,3 +65,33 @@ def test_it_starts_from_the_first_value():
 
 def test_b_one_half_is_one_line_at_half_way():
     assert gripper([0.0, 0.49, 0.5, 0.51, 0.49], binary=0.5) == ['open', 'open', 'closed', 'closed', 'open']
+
+
+def test_binary_sends_one_unfiltered_command_per_switch():
+    node = Node()
+    controller = VRController(node, '/policy/left/trigger', None, binary=0.3)  # default smoothing
+    controller.HOLD = 0.0
+    sent = []
+    for value in [0.0] * 5 + [1.0] * 10 + [0.0] * 10:
+        node.callbacks['/policy/left/trigger'](SimpleNamespace(data=value))
+        opening = controller.gripper_opening()
+        if opening is not None:
+            sent.append(round(opening))
+    assert sent == [100, 0, 100]
+
+
+def test_binary_keeps_each_state_for_hold(monkeypatch):
+    import baxter_teleop.inputs.vr as vr
+
+    now = [0.0]
+    monkeypatch.setattr(vr.time, 'monotonic', lambda: now[0])
+    node = Node()
+    controller = VRController(node, '/policy/left/trigger', None, binary=0.3)
+    sent = []
+    for t, value in [(0.0, 0.0), (0.02, 1.0), (0.04, 0.0), (0.06, 1.0), (0.09, 1.0), (0.12, 1.0), (0.14, 0.0)]:
+        now[0] = t
+        node.callbacks['/policy/left/trigger'](SimpleNamespace(data=value))
+        opening = controller.gripper_opening()
+        sent.append(None if opening is None else round(opening))
+    # opened at 0; the flips at 0.02 to 0.09 come within HOLD and are ignored; closed at 0.12; held at 0.14
+    assert sent == [100, None, None, None, None, 0, None]

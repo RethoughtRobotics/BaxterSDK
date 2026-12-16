@@ -5,8 +5,16 @@ import time
 import numpy as np
 import pytest
 
-from baxter_teleop.outputs.raw_position import JointCommandPublisher, Limiter, RawPositionOutput, TorqueTargetPublisher
-from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator
+from baxter_teleop.outputs.raw_position import (
+    JointCommandPublisher,
+    Limiter,
+    RawPositionOutput,
+    TorqueTargetPublisher,
+    WhileHeld,
+)
+from baxter_teleop.outputs.replay_stream import ReplayStream
+from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator, Setpoint
+from baxter_teleop.replay import Trajectory
 
 DT = 0.005
 VEL = np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2])
@@ -263,3 +271,67 @@ def test_torque_target_carries_the_setpoint_and_the_torque_its_motion_takes(ros_
     np.testing.assert_allclose(point.velocities, sp.velocity)
     np.testing.assert_allclose(point.effort, 2.0 * sp.acceleration)
     assert '/robot/limb/right/joint_command' not in node.publishers  # Baxter never sees it
+
+
+def test_while_held_sends_to_the_torque_loop_only_while_the_cuff_is_held():
+    free, held, cuff = [], [], {'held': False}
+    send = WhileHeld(free.append, held.append, lambda: cuff['held'])
+    send('a')
+    cuff['held'] = True
+    send('b')
+    cuff['held'] = False
+    send('c')
+    assert free == ['a', 'c'] and held == ['b']
+
+
+def test_while_held_holds_the_arm_where_the_hand_let_go_until_unlatched():
+    """The setpoint playing at the let-go is the plan's, not the arm's: position mode gets the arm's joints."""
+    free, held, state = [], [], {'held': True}
+    arm = np.full(7, 0.3)
+    send = WhileHeld(free.append, held.append, lambda: state['held'], lambda: arm)
+    plan = Setpoint(np.full(7, 0.8), np.ones(7), np.zeros(7))
+    send(plan)
+    state['held'] = False
+    send(plan)
+    send(plan)
+    assert len(held) == 1 and all(np.array_equal(s.position, arm) and not s.velocity.any() for s in free)
+    send.unlatch()
+    send(plan)
+    assert free[-1] is plan
+
+
+def test_while_held_tells_the_torque_loop_to_let_go_at_once():
+    released = []
+    state = {'held': True}
+    send = WhileHeld(lambda s: None, lambda s: None, lambda: state['held'], lambda: np.zeros(7))
+    send.held = type('T', (), {'__call__': lambda self, s: None, 'release': lambda self: released.append(1)})()
+    send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
+    state['held'] = False
+    send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
+    assert released
+
+
+def test_while_held_never_sends_a_jump_in_position_mode():
+    """Whatever it is fed after the hand lets go, each position command moves at most max_speed from the last."""
+    free, state, clock = [], {'held': True}, [0.0]
+    send = WhileHeld(free.append, lambda s: None, lambda: state['held'], lambda: np.zeros(7), np.ones(7))
+    send._clock = lambda: clock[0]
+    send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))
+    state['held'] = False
+    send.unlatch()
+    for k in range(1, 6):
+        clock[0] = 0.01 * k
+        send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))  # the plan, far from the arm at 0
+    steps = np.diff([np.zeros(7)] + [s.position for s in free], axis=0)
+    assert np.all(np.abs(steps) <= 0.01 + 1e-9)
+
+
+def test_the_stream_holds_from_the_hold_not_its_last_setpoint():
+    sent, clock = [], [0.0]
+    stream = ReplayStream(sent.append, lambda: clock[0])
+    stream.play(Trajectory(np.array([0.0, 1.0]), np.vstack([np.full(7, 0.5), np.full(7, 0.5)])), 0.0)
+    stream.tick()
+    stream.hold_at(np.zeros(7))
+    clock[0] = 0.01
+    stream.tick()
+    assert np.array_equal(sent[-1].position, np.zeros(7))

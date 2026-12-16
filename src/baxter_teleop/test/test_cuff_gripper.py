@@ -12,7 +12,13 @@ class Gripper:
     """An electric gripper that records its last commanded opening (%)."""
 
     def __init__(self):
-        self.opening = 100.0
+        self.opening, self.failed, self.resets = 100.0, False, 0
+
+    def error(self):
+        return self.failed
+
+    def reset(self, block=False):
+        self.failed, self.resets = False, self.resets + 1
 
     def type(self):
         return 'electric'
@@ -36,6 +42,8 @@ class Gripper:
 def teleop():
     t = object.__new__(Teleop)
     t.gripper, t.drive_gripper, t._gripper_target = Gripper(), True, 100.0
+    t._gripper_reset_at = -float('inf')
+    t.node = types.SimpleNamespace(get_logger=lambda: types.SimpleNamespace(warn=lambda *a: None))
     t._cuff = types.SimpleNamespace(pressed=None)
     t._cuff.take_button = lambda: (t._cuff.pressed, setattr(t._cuff, 'pressed', None))[0]
     return t
@@ -77,3 +85,12 @@ def test_on_release_the_trigger_takes_over_from_the_cuffs_last_command():
     run(t, s, squeezed=True, was_squeezed=False)
     run(t, s, squeezed=False, was_squeezed=True)
     assert t.gripper.opening < 1.0
+
+
+def test_a_gripper_error_is_reset_once_and_the_opening_sent_again():
+    """An error (under voltage) makes the gripper ignore every command until a reset: the teleop resets it."""
+    t, s = teleop(), source()
+    run(t, s, squeezed=False, cycles=5)
+    t.gripper.failed = True
+    run(t, s, squeezed=False, cycles=20)
+    assert t.gripper.resets == 1 and not t.gripper.failed

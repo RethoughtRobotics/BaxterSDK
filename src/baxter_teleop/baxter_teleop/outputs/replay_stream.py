@@ -23,6 +23,7 @@ import time
 
 import numpy as np
 
+from ..replay import Trajectory
 from ..settings import LIMITS
 from .setpoint import Setpoint
 
@@ -39,6 +40,7 @@ class ReplayStream:
         self._trajectory, self._t0 = None, 0.0
         self._last = None  # the last Setpoint sent
         self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
+        self.guard = None  # safety.HeadKeepOut or None: a setpoint it refuses holds the last one
         self._thread, self._running = None, False
 
     @property
@@ -66,6 +68,15 @@ class ReplayStream:
         with self._lock:
             self._trajectory, self._t0 = trajectory, float(t0)
 
+    def hold_at(self, q):
+        """Hold joints q from now on, as the last setpoint too: the next step starts from q, not the one before."""
+        q = np.asarray(q, dtype=float)
+        with self._lock:
+            self._trajectory, self._t0 = Trajectory(np.array([0.0, 1.0]), np.vstack([q, q])), self.clock()
+            self._last = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
+            if self.offset is not None:
+                self.offset.reset()
+
     def stop(self):
         """Send nothing more; the caller holds the arm (Limb.exit_control_mode)."""
         with self._lock:
@@ -88,6 +99,8 @@ class ReplayStream:
                 step = np.clip(q - self._last.position, -largest, largest)
                 if not np.array_equal(step, q - self._last.position):
                     q, qd, qdd = self._last.position + step, step / self.period, np.zeros_like(qdd)
+            if self.guard is not None and self._last is not None and not self.guard.allows(self._last.position, q):
+                q, qd, qdd = self._last.position, np.zeros_like(qd), np.zeros_like(qdd)
             self._last = Setpoint(q, qd, qdd)
             self.send(self._last)
             return self._last

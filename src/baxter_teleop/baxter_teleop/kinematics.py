@@ -74,6 +74,7 @@ class ArmKinematics:
         self._iv = np.array([j.idx_v for j in joints])
         self._q = pin.neutral(self.model)  # the full configuration, the other joints at zero
         self._wrist = self.model.getFrameId(f'{arm}_wrist', pin.FrameType.BODY)
+        self._elbow = self.model.getFrameId(f'{arm}_lower_elbow', pin.FrameType.BODY)
         gripper = self.model.getFrameId(f'{arm}_gripper', pin.FrameType.BODY)
         pin.framesForwardKinematics(self.model, self._data, self._q)
         to_gripper = self._data.oMf[self._wrist].actInv(self._data.oMf[gripper])
@@ -109,6 +110,14 @@ class ArmKinematics:
         """7 x 7 joint-space inertia M(q) of the arm."""
         M = pin.crba(self.model, self._data, self._full(q))[np.ix_(self._iv, self._iv)]
         return np.triu(M) + np.triu(M, 1).T  # crba fills the upper triangle
+
+    def points(self, q):
+        """(3, 3) base-frame positions of the elbow, the wrist and the TCP at joints q: the arm's reach, for keep-out
+        checks."""
+        pin.framesForwardKinematics(self.model, self._data, self._full(q))
+        wrist = self._data.oMf[self._wrist]
+        tcp = wrist.act(np.asarray(self.tcp_offset, dtype=np.float64))
+        return np.array([self._data.oMf[self._elbow].translation, wrist.translation, tcp])
 
     def tcp(self, q):
         """(position (3,), rotation matrix (3, 3)) of the TCP in the base frame at joints q."""

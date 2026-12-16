@@ -17,7 +17,9 @@
 #   --policy-plan            the policy's plan through the replay stream (--input plan) instead
 #   --steer, --no-steer      cuff steering on or off with any policy mode (on by default with --policy)
 #   --torque                 with --policy: setpoints to the robot-side torque loop (src/baxter_teleop/ros1/
-#                            torque_executor.py, run in the bridge container), never to Baxter
+#                            torque_executor.py, which the baxter-zenoh bridge container runs), never to Baxter; with
+#                            --policy-plan: the plan in position mode, through the torque loop only while the
+#                            cuff is held (the torque slider shares it there)
 #   --stiffness              cuff steering by stiffness instead (baxter_teleop/inputs/stiffness.py): held, the arm
 #                            softens on the policy's plan by the teleop node's stiffness slider (0 stiff, 1 zero-g);
 #                            sliders (both arms together): python -m baxter_teleop.diagnostics.cuff_sliders;
@@ -168,7 +170,7 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
         unsuppress=" kill \$suppress;"
     fi
     if [[ "$POLICY" == plan ]]; then
-        policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${STEER:+ --steer}${STIFFNESS:+ --stiffness}"
+        policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${STEER:+ --steer}${STIFFNESS:+ --stiffness}${TORQUE:+ --torque}"
     elif [[ "$POLICY" == target ]]; then
         policy_args=" --vr-config vr_axes_policy.yaml --vr-topic /policy/${arm}/target --vr-trigger-topic /policy/${arm}/trigger${TAKEOVER:+ --takeover $TAKEOVER}${STEER:+ --steer}${STIFFNESS:+ --stiffness}${TORQUE:+ --torque}"
     fi

@@ -74,3 +74,28 @@ class CommandValidator:
     def _warn(logger, msg):
         if logger is not None:
             logger.warn(msg)
+
+
+class HeadKeepOut:
+    """A sphere around Baxter's head and screen that the arm's elbow, wrist and TCP must not enter.
+
+    Baxter's own collision avoidance acts only in its position mode; raw position and torque commands bypass it,
+    so a played plan needs its own. Head (0.06, 0, 0.686) and screen (0.183, 0, 0.686) are the URDF's frames in
+    the base frame (baxter_description); the centre lies between them and the radius covers the screen's
+    corners with a link's thickness to spare. allows() lets a step leave or skirt the sphere, never go deeper.
+    """
+
+    CENTER = (0.12, 0.0, 0.69)  # m, base frame
+    RADIUS = 0.25  # m
+
+    def __init__(self, kinematics, center=CENTER, radius=RADIUS):
+        self.kinematics, self.center, self.radius = kinematics, np.asarray(center, dtype=float), float(radius)
+
+    def clearance(self, q):
+        """The least distance (m) of the elbow, wrist or TCP outside the sphere at joints q; negative inside."""
+        return float(np.min(np.linalg.norm(self.kinematics.points(q) - self.center, axis=1))) - self.radius
+
+    def allows(self, q_from, q_to):
+        """Whether a step from q_from to q_to may be commanded: it ends outside, or goes no deeper in."""
+        after = self.clearance(q_to)
+        return after >= 0.0 or q_from is None or after >= self.clearance(q_from)
