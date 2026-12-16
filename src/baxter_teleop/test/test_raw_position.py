@@ -12,7 +12,9 @@ from baxter_teleop.outputs.raw_position import (
     TorqueTargetPublisher,
     WhileHeld,
 )
+from baxter_teleop.outputs.replay_stream import ReplayStream
 from baxter_teleop.outputs.setpoint import JointLimits, JointSetpointGenerator, Setpoint
+from baxter_teleop.replay import Trajectory
 
 DT = 0.005
 VEL = np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2])
@@ -307,3 +309,29 @@ def test_while_held_tells_the_torque_loop_to_let_go_at_once():
     state['held'] = False
     send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
     assert released
+
+
+def test_while_held_never_sends_a_jump_in_position_mode():
+    """Whatever it is fed after the hand lets go, each position command moves at most max_speed from the last."""
+    free, state, clock = [], {'held': True}, [0.0]
+    send = WhileHeld(free.append, lambda s: None, lambda: state['held'], lambda: np.zeros(7), np.ones(7))
+    send._clock = lambda: clock[0]
+    send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))
+    state['held'] = False
+    send.unlatch()
+    for k in range(1, 6):
+        clock[0] = 0.01 * k
+        send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))  # the plan, far from the arm at 0
+    steps = np.diff([np.zeros(7)] + [s.position for s in free], axis=0)
+    assert np.all(np.abs(steps) <= 0.01 + 1e-9)
+
+
+def test_the_stream_holds_from_the_hold_not_its_last_setpoint():
+    sent, clock = [], [0.0]
+    stream = ReplayStream(sent.append, lambda: clock[0])
+    stream.play(Trajectory(np.array([0.0, 1.0]), np.vstack([np.full(7, 0.5), np.full(7, 0.5)])), 0.0)
+    stream.tick()
+    stream.hold_at(np.zeros(7))
+    clock[0] = 0.01
+    stream.tick()
+    assert np.array_equal(sent[-1].position, np.zeros(7))

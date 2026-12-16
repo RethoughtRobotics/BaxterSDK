@@ -23,9 +23,8 @@ from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
-from .outputs.replay_stream import ReplayStream
+from .outputs.replay_stream import SPEED_RATIO, ReplayStream
 from .outputs.velocity import VelocityOutput
-from .replay import Trajectory
 from .safety import CommandValidator, HeadKeepOut
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
@@ -161,7 +160,13 @@ class Teleop:
             if torque:
                 torque_send = TorqueTargetPublisher(self.node, arm, ArmKinematics(arm))
                 # No debounce: unheld, torque mode cannot carry a payload, so position takes over at once.
-                send = WhileHeld(send, torque_send, lambda: self._cuff is not None and self._cuff.held, self._current_q)
+                send = WhileHeld(
+                    send,
+                    torque_send,
+                    lambda: self._cuff is not None and self._cuff.held,
+                    self._current_q,
+                    SPEED_RATIO * np.asarray(LIMITS.velocity),
+                )
                 self._while_held, self._release_hold = send, False
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
             self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
@@ -520,8 +525,7 @@ class Teleop:
                 # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
                 # plan fades in from there over FADE.
                 target.reset()
-                q = self._current_q()
-                self.raw_output.play(Trajectory(np.array([0.0, 1.0]), np.vstack([q, q])), self.raw_output.clock())
+                self.raw_output.hold_at(self._current_q())
                 self._while_held.unlatch()
                 self._release_hold = True
             elif (

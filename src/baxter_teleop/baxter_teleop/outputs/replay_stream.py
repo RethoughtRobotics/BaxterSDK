@@ -23,6 +23,7 @@ import time
 
 import numpy as np
 
+from ..replay import Trajectory
 from ..settings import LIMITS
 from .setpoint import Setpoint
 
@@ -66,6 +67,15 @@ class ReplayStream:
         """Play `trajectory` (replay.Trajectory), its time 0 at clock() == t0, from the next period on."""
         with self._lock:
             self._trajectory, self._t0 = trajectory, float(t0)
+
+    def hold_at(self, q):
+        """Hold joints q from now on, as the last setpoint too: the next step starts from q, not the one before."""
+        q = np.asarray(q, dtype=float)
+        with self._lock:
+            self._trajectory, self._t0 = Trajectory(np.array([0.0, 1.0]), np.vstack([q, q])), self.clock()
+            self._last = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
+            if self.offset is not None:
+                self.offset.reset()
 
     def stop(self):
         """Send nothing more; the caller holds the arm (Limb.exit_control_mode)."""

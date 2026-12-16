@@ -261,11 +261,34 @@ class WhileHeld:
 
     The moment the hand lets go, the setpoint playing is where the plan is, not the arm: sent in position mode it
     would yank the arm there. So from that moment `free` gets a hold at `measured()` (the arm's joints) instead,
-    until unlatch(): the caller has put a hold at the arm in the stream by then, and later plans fade in from it."""
+    until unlatch(): the caller has put a hold at the arm in the stream by then, and later plans fade in from it.
 
-    def __init__(self, free, held, is_held, measured=None):
+    Every position command also moves at most `max_speed` (rad/s, per joint) from the last one sent, or from the
+    arm when none was sent in the last STALE s: whatever feeds it, a switch never sends a jump."""
+
+    STALE = 0.05  # s
+
+    def __init__(self, free, held, is_held, measured=None, max_speed=None):
         self.free, self.held, self.is_held, self.measured = free, held, is_held, measured
+        self.max_speed = None if max_speed is None else np.asarray(max_speed, dtype=float)
         self._was_held, self._hold = False, None
+        self._sent, self._sent_at = None, -np.inf
+        self._clock = time.monotonic
+
+    def _limited(self, setpoint):
+        if self.max_speed is None:
+            return setpoint
+        now = self._clock()
+        fresh = now - self._sent_at < self.STALE
+        base = self._sent if fresh else (np.asarray(self.measured(), dtype=float) if self.measured else None)
+        if base is not None:
+            dt = max(now - self._sent_at, 0.005) if fresh else 0.01
+            step = np.clip(setpoint.position - base, -self.max_speed * dt, self.max_speed * dt)
+            if not np.array_equal(step, setpoint.position - base):
+                zero = np.zeros_like(step)
+                setpoint = Setpoint(base + step, step / dt, zero)
+        self._sent, self._sent_at = np.asarray(setpoint.position, dtype=float), now
+        return setpoint
 
     def __call__(self, setpoint: Setpoint) -> None:
         held = self.is_held()
@@ -277,7 +300,11 @@ class WhileHeld:
         self._was_held = held
         if self._hold is not None and hasattr(self.held, 'release'):  # until unlatched: a lost message is resent
             self.held.release()
-        (self.held if held else self.free)(self._hold if self._hold is not None and not held else setpoint)
+        if held:
+            self._sent_at = -np.inf  # back in position mode, the first command starts from the arm
+            self.held(setpoint)
+        else:
+            self.free(self._limited(self._hold if self._hold is not None else setpoint))
 
     def unlatch(self):
         self._hold = None
