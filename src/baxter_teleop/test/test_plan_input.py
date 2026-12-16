@@ -8,7 +8,7 @@ from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
 from scipy.spatial.transform import Rotation
 
-from baxter_teleop.inputs.plan import MAX_IK_ERROR, PlanTarget, followable
+from baxter_teleop.inputs.plan import FADE, MAX_IK_ERROR, PlanTarget, followable
 from baxter_teleop.kinematics import ArmKinematics
 from baxter_teleop.outputs.replay_stream import ReplayStream
 from baxter_teleop.replay import Trajectory
@@ -218,6 +218,7 @@ def test_a_plan_started_with_nothing_playing_leaves_the_arm_from_rest():
     node, subs = fake_node(clock)
     kinematics = ArmKinematics('left')
     target = PlanTarget(node, '/policy/left/path', kinematics)
+    target.reset()  # the cuff let go
     subs['/policy/left/path'](plan_msg(kinematics, 10.0 + 0.04 * np.arange(31)))
     clock[0] = 10.2  # the plan is 0.2 s along
     arm = HOME + 0.01  # where the hand left the arm, off the plan
@@ -225,6 +226,23 @@ def test_a_plan_started_with_nothing_playing_leaves_the_arm_from_rest():
     q, qd, _ = trajectory(clock[0] - t0)
     np.testing.assert_allclose(q, arm, atol=1e-9)
     np.testing.assert_allclose(qd, 0.0, atol=1e-9)
-    q_later, _, _ = trajectory(clock[0] - t0 + 0.5)
-    planned = kinematics.tcp(joints(np.array([0.7]))[0])[0]
-    np.testing.assert_allclose(kinematics.tcp(q_later)[0], planned, atol=2e-3)  # on the plan's TCP after the blend
+    off = [
+        np.linalg.norm(trajectory(clock[0] - t0 + s)[0] - target._played[1][0].curve(clock[0] - t0 + s)[0])
+        for s in (0.0, 0.5, 1.0, FADE)
+    ]
+    assert off[1] > 0.01 and off[2] > 0 and off[3] < 1e-9  # off the plan for FADE, not BLEND
+
+
+def test_plans_arriving_during_the_release_fade_keep_its_time_left():
+    clock = [10.0]
+    node, subs = fake_node(clock)
+    kinematics = ArmKinematics('left')
+    target = PlanTarget(node, '/policy/left/path', kinematics)
+    target.reset()  # the cuff let go
+    subs['/policy/left/path'](plan_msg(kinematics, 10.0 + 0.04 * np.arange(31)))
+    trajectory, t0 = target.plan(HOME + 0.01, None)
+    clock[0] = 10.32  # the next plan arrives, the fade 0.32 s along
+    subs['/policy/left/path'](plan_msg(kinematics, 10.32 + 0.04 * np.arange(31)))
+    playing = trajectory(clock[0] - t0)[0]
+    trajectory, t0 = target.plan(playing, playing)
+    assert trajectory.span == pytest.approx(FADE - 0.32)
