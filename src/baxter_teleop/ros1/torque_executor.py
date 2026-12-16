@@ -5,7 +5,7 @@ Follows /robot/limb/<arm>/torque_target (the teleop with --torque: the setpoint 
 The target is brought to now along its velocity (it carries the wall time it was made: same machine).
 x moves by the target's steps, scaled by 1 - s while the cuff is held. Held, x also trails the arm,
 so the hand moves it. Released, x starts at the arm and returns to the target; the target's steps fade back in over FADE. x never runs more than MAX_PULL / K ahead of the arm.
-No target for 0.1 s: position hold.
+No target for 0.1 s: position hold. torque_correction carries (the target, x), the correction held.
 s comes from torque_slider.py over UDP. Runs at Baxter's 100 Hz joint state: raising it loads the bridge.
 """
 
@@ -18,7 +18,7 @@ import rospy
 from baxter_core_msgs.msg import DigitalIOState, JointCommand
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty
-from trajectory_msgs.msg import JointTrajectoryPoint
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 K = np.array([130.0] * 4 + [30.0, 30.0, 10.0])  # N m/rad; w2 carries only the gripper: 30 rings it
@@ -32,6 +32,7 @@ FADE = 2.0  # s, the plan's steps fade back in after a release
 RETURN = 2.0  # s, time constant of released x back to the target
 STALE = 0.1  # s
 DEBOUNCE = 0.2  # s
+SHOW = 0.04  # s between torque_correction messages
 SUPPRESS = 0.05  # s, Baxter drops a suppression after 0.2 s without one
 
 
@@ -45,6 +46,7 @@ def main():
 
     rospy.init_node(f'{a.arm}_torque_executor', disable_signals=True)
     command = rospy.Publisher(ns + 'joint_command', JointCommand, queue_size=1, tcp_nodelay=True)
+    correction = rospy.Publisher(ns + 'torque_correction', JointTrajectory, queue_size=1)
     suppress = [
         rospy.Publisher(ns + t, Empty, queue_size=1)
         for t in ('suppress_cuff_interaction', 'suppress_contact_safety', 'suppress_collision_avoidance')
@@ -67,6 +69,7 @@ def main():
         'last_goal': None,
         'at': None,
         'suppressed_at': 0.0,
+        'shown_at': 0.0,
         'held': False,
         'fade': 1.0,
     }
@@ -129,6 +132,13 @@ def main():
         pull = np.clip(K * (x - q) + (1.0 - s) * st['ff'], -MAX_PULL, MAX_PULL)  # damping is never clipped
         tau = np.clip(pull + D * (1.0 - WRIST * s) * (xd - qd), -LIMIT, LIMIT)
         command.publish(JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=names))
+        if now - st['shown_at'] > SHOW:  # the correction held: points = (the target, x)
+            st['shown_at'] = now
+            correction.publish(
+                JointTrajectory(
+                    joint_names=names, points=[JointTrajectoryPoint(positions=v.tolist()) for v in (goal, x)]
+                )
+            )
         if now - st['suppressed_at'] > SUPPRESS:
             st['suppressed_at'] = now
             for pub in suppress:
