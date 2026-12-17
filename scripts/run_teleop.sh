@@ -265,6 +265,15 @@ if [[ -n "$CAMERA" ]] && ! third_eye_running; then
     echo "third_eye ${CAMERA_TYPE} camera starting (log: ${CAMERA_LOG})"
 fi
 
+# Wrist camera processing (baxter_interface cameras): skips when the MuJoCo sim already renders processed streams.
+if ! pgrep -f "[b]axter_mujoco.cameras" >/dev/null && ! pgrep -f "[b]axter_interface/lib/baxter_interface/cameras" >/dev/null && ! pgrep -f "[r]os2.*baxter_interface.*cameras" >/dev/null; then
+    WRIST_CAM_LOG="${XDG_RUNTIME_DIR:-/tmp}/baxter_teleop/cameras.log"
+    mkdir -p "$(dirname "$WRIST_CAM_LOG")"
+    setsid bash -c "source '${SCRIPT_DIR}/env.sh' && exec ros2 launch baxter_interface cameras.launch.py" \
+        > "$WRIST_CAM_LOG" 2>&1 < /dev/null &
+    echo "wrist camera processing starting (log: ${WRIST_CAM_LOG})"
+fi
+
 # One script per pane, run by either terminal backend: the teleop per arm and, below, record_teleop.sh
 # typed in and waiting for Enter, or with --record the RethoughtAI recorder.
 RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/baxter_teleop"

@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover
 
 
 def resolve_baxter_urdf():
-    """The Baxter URDF: BAXTER_URDF, else baxter_description's (installed, then in the source tree)."""
+    """The Baxter xacro/URDF path: BAXTER_URDF, else baxter_description's xacro (installed, then source tree)."""
     env_path = os.environ.get('BAXTER_URDF')
     if env_path:
         if os.path.exists(env_path):
@@ -35,16 +35,28 @@ def resolve_baxter_urdf():
         raise RuntimeError(f'BAXTER_URDF is set but file does not exist: {env_path}')
     if get_package_share_directory is not None:
         try:
-            pkg_urdf = Path(get_package_share_directory('baxter_description')) / 'urdf' / 'baxter.urdf'
-            if pkg_urdf.exists():
-                return str(pkg_urdf)
+            pkg_xacro = Path(get_package_share_directory('baxter_description')) / 'urdf' / 'baxter.urdf.xacro'
+            if pkg_xacro.exists():
+                return str(pkg_xacro)
         except Exception:
             pass
     for parent in Path(__file__).resolve().parents:
-        candidate = parent / 'src' / 'baxter_description' / 'urdf' / 'baxter.urdf'
+        candidate = parent / 'src' / 'baxter_description' / 'urdf' / 'baxter.urdf.xacro'
         if candidate.exists():
             return str(candidate)
-    raise RuntimeError('Could not find the Baxter URDF: source the workspace (baxter_description) or set BAXTER_URDF.')
+    raise RuntimeError(
+        'Could not find Baxter xacro/URDF: source the workspace (baxter_description) or set BAXTER_URDF.'
+    )
+
+
+def load_baxter_urdf_xml() -> str:
+    """Return expanded URDF XML from ``resolve_baxter_urdf()`` (processing ``.xacro`` when needed)."""
+    path = Path(resolve_baxter_urdf())
+    if path.suffix != '.xacro':
+        return path.read_text()
+    import xacro
+
+    return xacro.process_file(str(path)).toxml()
 
 
 def tcp_pose(wrist_transform, tcp_offset):
@@ -65,7 +77,7 @@ class ArmKinematics:
 
     def __init__(self, arm):
         self.joint_names = joint_names(arm)
-        self.model = pin.buildModelFromUrdf(resolve_baxter_urdf())
+        self.model = pin.buildModelFromXML(load_baxter_urdf_xml())
         self._data = self.model.createData()
         joints = [self.model.joints[self.model.getJointId(name)] for name in self.joint_names]
         if any(j.nq != 1 or j.nv != 1 for j in joints):

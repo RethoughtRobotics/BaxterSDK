@@ -41,11 +41,11 @@ PY
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null; rm -f "$PARAMS" "${LIVE_RVIZ:-}"' EXIT
 pgrep -f rmw_zenohd >/dev/null || { ros2 run rmw_zenoh_cpp rmw_zenohd & pids+=($!); }
-# The same URDF the teleop's kinematics load (kinematics.resolve_baxter_urdf); the description launch's
-# xacro differs (left_gripper ~12 cm apart), so it would show different TCP frames.
-URDF="$(ros2 pkg prefix baxter_description)/share/baxter_description/urdf/baxter.urdf"
+URDF="$(mktemp --suffix=.urdf)"
+xacro "$(ros2 pkg prefix baxter_description)/share/baxter_description/urdf/baxter.urdf.xacro" > "$URDF"
 PARAMS="$(mktemp --suffix=.yaml)"
 python3 -c 'import sys, yaml; print(yaml.safe_dump({"/**": {"ros__parameters": {"robot_description": open(sys.argv[1]).read()}}}))' "$URDF" > "$PARAMS"
+rm -f "$URDF"
 TF_REMAP=()
 $LIVE && TF_REMAP=(-r /tf:=/libsurvive/tf -r /tf_static:=/libsurvive/tf_static)
 if ! $VIVE_ONLY; then

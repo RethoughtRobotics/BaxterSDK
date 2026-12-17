@@ -19,8 +19,8 @@ def test_a_step_may_leave_the_sphere_but_never_go_deeper():
     tcp = kinematics.points(HOME)[2]
     guard = HeadKeepOut(kinematics, center=tcp + [0.0, 0.0, 0.1], radius=0.15)  # the TCP 5 cm inside
     deeper, out = HOME.copy(), HOME.copy()
-    deeper[3] += 0.05  # the elbow bends: the TCP rises toward the centre
-    out[3] -= 0.3
+    deeper[3] -= 0.05  # the elbow bends: the TCP rises toward the centre
+    out[3] += 0.3
     assert guard.clearance(deeper) < guard.clearance(HOME) < 0
     assert not guard.allows(HOME, deeper)
     assert guard.allows(HOME, out) and guard.allows(deeper, HOME)
@@ -31,7 +31,7 @@ def test_the_stream_holds_where_a_plan_would_go_deeper():
     sent, clock = [], [0.0]
     stream = ReplayStream(sent.append, lambda: clock[0])
     toward = HOME.copy()
-    toward[3] += 0.5
+    toward[3] -= 0.5
     stream.play(Trajectory(np.array([0.0, 2.0]), np.vstack([HOME, toward])), 0.0)
     stream.tick()
     tcp = kinematics.points(sent[-1].position)[2]

@@ -4,7 +4,7 @@
 Point both wrist cameras at a uniform white surface, then run:
     python3 scripts/calibrate_wrist_cameras.py
 
-Saves camera_corrections.yaml (and per-camera vignetting .npy files) next to this script.
+Saves cameras.yaml (and per-camera vignetting .npy files) into baxter_interface/config/.
 To preview corrections on a live frame:
     python3 scripts/calibrate_wrist_cameras.py --preview
 """
@@ -13,16 +13,17 @@ import argparse
 import time
 from pathlib import Path
 
+from baxter_interface.cameras import apply_corrections, decode_image
 import cv2
 import numpy as np
 import rclpy
-import yaml
 from rclpy.node import Node
 from sensor_msgs.msg import Image
+import yaml
 
 CAMERAS = ('left_hand_camera', 'right_hand_camera')
 TOPICS = {c: f'/cameras/{c}/image' for c in CAMERAS}
-OUT_DIR = Path(__file__).resolve().parent
+OUT_DIR = Path(__file__).resolve().parents[1] / 'src' / 'baxter_interface' / 'config'
 
 
 def grab_frames(n=5, timeout_s=15):
@@ -35,15 +36,7 @@ def grab_frames(n=5, timeout_s=15):
         def cb(msg):
             if counts[cam] >= n:
                 return
-            h, w = msg.height, msg.width
-            raw = np.frombuffer(msg.data, dtype=np.uint8)
-            if msg.encoding == 'bgra8':
-                img = raw.reshape(h, w, 4)[:, :, :3]
-            elif msg.encoding == 'rgb8':
-                img = cv2.cvtColor(raw.reshape(h, w, 3), cv2.COLOR_RGB2BGR)
-            else:
-                img = raw.reshape(h, w, 3)
-            stacks[cam].append(img.astype(np.float32))
+            stacks[cam].append(decode_image(msg).astype(np.float32))
             counts[cam] += 1
 
         return cb
@@ -89,24 +82,12 @@ def compute_wb_gains(frame):
     return [g / max(b, 1), 1.0, g / max(red, 1)]
 
 
-def apply_corrections(frame, vignetting, wb_gains, gamma):
-    img = frame.astype(np.float32)
-    if vignetting is not None:
-        for c in range(3):
-            img[:, :, c] *= vignetting
-    img[:, :, 0] *= wb_gains[0]
-    img[:, :, 2] *= wb_gains[2]
-    img = np.clip(img, 0, 255)
-    lut = np.array([((i / 255.0) ** (1.0 / gamma)) * 255 for i in range(256)], dtype=np.uint8)
-    return cv2.LUT(img.astype(np.uint8), lut)
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--preview', action='store_true', help='apply saved corrections to a live frame')
     p.add_argument('--gamma', type=float, default=1.4)
     p.add_argument('--frames', type=int, default=5, help='frames to average')
-    p.add_argument('--output', type=Path, default=OUT_DIR / 'camera_corrections.yaml')
+    p.add_argument('--output', type=Path, default=OUT_DIR / 'cameras.yaml')
     args = p.parse_args()
 
     if args.preview:
