@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 import rclpy
+from baxter_core_msgs.msg import CollisionDetectionState
 from rclpy.executors import TimeoutException
 
 import baxter_interface
@@ -25,7 +26,7 @@ from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import SPEED_RATIO, ReplayStream
 from .outputs.velocity import VelocityOutput
-from .safety import CommandValidator, HeadKeepOut
+from .safety import CommandValidator, HeadKeepOut, Stall
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
 
@@ -152,6 +153,7 @@ class Teleop:
         self.velocity_output = VelocityOutput(self.limb, self.joint_names, self.joint_acceleration_limits, self.dt)
         self.raw_output = None
         self._release_hold = False  # a let-go hold is playing (--input plan --torque): no position hold over it
+        self._stall = None  # safety.Stall for the plan stream: held at the arm while the arm does not follow
         # With `torque`, a played plan (output 'replay') stays in position mode, which carries any payload, and
         # goes to the torque loop only while the cuff is held; any other output goes to the torque loop throughout.
         self.torque_when_held = torque and output == 'replay'
@@ -171,6 +173,13 @@ class Teleop:
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
             self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
             self.raw_output.start()
+            self._stall = Stall()
+            self.node.create_subscription(
+                CollisionDetectionState,
+                f'/robot/limb/{arm}/collision_detection_state',
+                lambda msg: setattr(self._stall, 'collision', bool(msg.collision_state)),
+                10,
+            )
         elif output != 'velocity':
             self.raw_output = start_raw_position_output(
                 self.node,
@@ -404,6 +413,18 @@ class Teleop:
                     moving = False
                     continue
                 if hasattr(target, 'plan'):  # a timed plan, played as replay plays a demo (no servo, no IK loop)
+                    held = self._cuff is not None and self._cuff.held and self.torque_when_held
+                    if (
+                        self._stall is not None
+                        and not held
+                        and self.raw_output.active
+                        and self._stall.stuck(self.raw_output.position, q_meas)
+                    ):
+                        # Hold where the arm is, and start the next plan from rest there, as after a let-go.
+                        self.raw_output.hold_at(q_meas)
+                        target.reset()
+                        moving = False
+                        continue
                     plan = target.plan(q_meas, self.raw_output.position)
                     if target.goal is not None:
                         self.telemetry.goal(target.goal)

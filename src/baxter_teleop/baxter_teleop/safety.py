@@ -99,3 +99,28 @@ class HeadKeepOut:
         """Whether a step from q_from to q_to may be commanded: it ends outside, or goes no deeper in."""
         after = self.clearance(q_to)
         return after >= 0.0 or q_from is None or after >= self.clearance(q_from)
+
+
+class Stall:
+    """The arm is not following its setpoints: Baxter's collision detection has stopped it (a contact force it
+    takes for a collision halts the arm for about 2 s, then lets it go), or anything else holds it back.
+
+    A stream that plays on meanwhile stores the plan's motion as a gap between setpoint and arm, which the arm
+    closes at once when freed: on a plug-in rollout a 2 s collision stop left the elbow 1.1 rad behind and freed
+    it at 2 rad/s. The caller holds the setpoint at the measured arm while `stuck`, so no gap is ever stored.
+
+    LIMIT: on recorded rollouts the arm trails a free setpoint by at most 0.053 rad, so twice that is a stall.
+    """
+
+    LIMIT = 0.1  # rad, largest joint error
+
+    def __init__(self, limit=LIMIT):
+        self.limit = float(limit)
+        self.collision = False  # set from /robot/limb/<arm>/collision_detection_state
+
+    def stuck(self, commanded, measured):
+        if self.collision:
+            return True
+        if commanded is None:
+            return False
+        return bool(np.max(np.abs(np.asarray(commanded) - np.asarray(measured))) > self.limit)
