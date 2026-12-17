@@ -20,5 +20,6 @@
 
   <export>
     <build_type>ament_python</build_type>
+    <supported_distros>jazzy kilted lyrical</supported_distros>
   </export>
 </package>

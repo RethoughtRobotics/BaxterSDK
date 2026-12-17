@@ -3,7 +3,7 @@
 <package format="3">
   <name>baxter_description</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>URDF, xacro macros, and meshes for the Rethink Robotics Baxter robot.</description>
   <maintainer email="deboerandnet@gmail.com">Andnet DeBoer</maintainer>
   <license>MIT</license>
 
@@ -16,5 +16,6 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <supported_distros>jazzy kilted lyrical</supported_distros>
   </export>
 </package>

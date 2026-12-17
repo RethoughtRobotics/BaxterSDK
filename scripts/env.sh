@@ -1,6 +1,6 @@
-# Sourced, never run, by the scripts here and the panes run_teleop.sh opens: ROS 2 Kilted, this
-# workspace, rmw_zenoh, and the paths the scripts share. Each *_DIR can be overridden from the
-# environment. ROS_DOMAIN_ID is left as exported (unset = 0, the real robot).
+# Sourced, never run, by the scripts here and the panes run_teleop.sh opens: detects ROS 2
+# (jazzy, kilted, or lyrical), sources this workspace, configures rmw_zenoh, and sets shared paths.
+# Each *_DIR can be overridden from the environment. ROS_DOMAIN_ID is left as exported (unset = 0).
 # shellcheck shell=bash disable=SC2034  # its variables are for the scripts that source it
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,7 +8,22 @@ WS_DIR="$(realpath "${SCRIPT_DIR}/..")"
 SIM_DIR="${SIM_DIR:-${WS_DIR}/src/baxter_mujoco}"
 RAI_DIR="${RAI_DIR:-$(realpath -m "${WS_DIR}/../rethought_ai")}"
 DATA_DIR="${DATA_DIR:-$(realpath -m "${WS_DIR}/../data")}"  # FinalProject/data: every recording and result
-PY="${PY:-${WS_DIR}/.venv-ros/bin/python}"  # ROS Kilted's Python 3.12 plus ruckig (src/baxter_teleop/requirements.txt)
+PY="${PY:-${WS_DIR}/.venv-ros/bin/python}"  # ROS Python + ruckig (scripts/setup_uv.sh)
+
+# Detect active or newest supported ROS 2 distribution (lyrical, kilted, jazzy)
+if [[ -z "${ROS_DISTRO:-}" ]]; then
+    for _d in lyrical kilted jazzy; do
+        if [[ -f "/opt/ros/${_d}/setup.bash" ]]; then
+            ROS_DISTRO="$_d"
+            break
+        fi
+    done
+    unset _d
+fi
+if [[ -z "${ROS_DISTRO:-}" || ! -f "/opt/ros/${ROS_DISTRO}/setup.bash" ]]; then
+    echo "ERROR: No supported ROS 2 distro (jazzy, kilted, lyrical) found in /opt/ros" >&2
+    return 1 2>/dev/null || exit 1
+fi
 
 # This stack's processes, by command line: teardown.sh stops them, baxter_tools.provenance records them. Only
 # what this stack starts, never every ROS process on the machine (a micro-ROS agent, Foxglove).
@@ -22,8 +37,12 @@ export STACK_PROCESSES
 # The ROS setup files read unset variables: source them with nounset off, then restore the caller's.
 [[ $- == *u* ]] && _env_nounset=1
 set +u
-source /opt/ros/kilted/setup.bash
-source "${WS_DIR}/install/setup.bash"
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
+if [[ -f "${WS_DIR}/install/setup.bash" ]]; then
+    source "${WS_DIR}/install/setup.bash"
+elif [[ -f "${WS_DIR}/.install_${ROS_DISTRO}/setup.bash" ]]; then
+    source "${WS_DIR}/.install_${ROS_DISTRO}/setup.bash"
+fi
 [[ -n "${_env_nounset:-}" ]] && set -u
 unset _env_nounset
 

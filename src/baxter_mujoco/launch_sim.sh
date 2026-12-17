@@ -15,15 +15,20 @@ if [[ "${1:-}" != --ros ]]; then
 fi
 shift
 BAXTER_WS="${BAXTER_WS:-$(realpath ../..)}"  # this BaxterSDK workspace
+if [[ -z "${ROS_DISTRO:-}" ]]; then
+    for _d in lyrical kilted jazzy; do
+        if [[ -f "/opt/ros/${_d}/setup.bash" ]]; then ROS_DISTRO="$_d"; break; fi
+    done
+fi
 set +u  # ROS setup scripts read unset variables
-source /opt/ros/kilted/setup.bash
+source "/opt/ros/${ROS_DISTRO}/setup.bash"
 source "${BAXTER_WS}/install/setup.bash"
 set -u
 # Same middleware as the teleop; ROS_DOMAIN_ID kept as exported (unset = 0).
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp ZENOH_ROUTER_CHECK_ATTEMPTS=-1
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null' EXIT
-pgrep -f rmw_zenohd >/dev/null || { ros2 run rmw_zenoh_cpp rmw_zenohd >/dev/null 2>&1 & pids+=($!); }
+pgrep -x rmw_zenohd >/dev/null || { ros2 run rmw_zenoh_cpp rmw_zenohd >/dev/null 2>&1 & pids+=($!); }
 args=()
 camera_args=()
 for a in "$@"; do

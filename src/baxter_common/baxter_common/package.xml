@@ -17,5 +17,6 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <supported_distros>jazzy kilted lyrical</supported_distros>
   </export>
 </package>
