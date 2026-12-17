@@ -22,6 +22,16 @@ in position, velocity and acceleration decays to zero over BLEND s along a quint
 of least degree matching all three at both ends (Craig, Introduction to Robotics, 3rd ed., 7.3), so
 the inverse dynamics feedforward sees a continuous acceleration too.
 
+BLEND is the shortest span, not a fixed one. A quintic closing a gap e from rest peaks at 1.875 e / T,
+so a fixed span asks for a speed proportional to the gap: after a cuff release the arm can be 5 cm and
+0.9 rad of wrist from the plan, and 0.2 s asked for more than the speed gate passes (it held w1 at its
+2.0 rad/s for 0.1 s, a jolt). The span is therefore the shortest, from BLEND up in steps of SPAN_STEP,
+whose blended command (the plan's velocity plus the offset's) stays within the speed gate's limits
+(baxter_interface.speed_gate.JC_VELOCITY), and whose offset accelerates within the teleop's joint
+acceleration limits (settings LIMITS.acceleration, above which steps ring Baxter's wrist), on every
+joint, up to MAX_SPAN. The plan keeps its own timing and motion: only the catch-up onto it is longer,
+and only by as much as the gap needs.
+
 Near a joint limit the IK can stop reaching its plan while still returning joints: with the elbow on its
 limit at the singular straight arm and the wrist bending to compensate, the clipped solution moves the
 TCP away from the plan and the joints jump between plans. Only a plan's followable knots are played,
@@ -35,6 +45,8 @@ from nav_msgs.msg import Path
 from scipy.interpolate import make_smoothing_spline
 from scipy.spatial.transform import Rotation
 
+from baxter_interface.speed_gate import JC_VELOCITY
+
 from ..replay import Trajectory
 from ..settings import LIMITS
 from ..tcp_ik import joints_along
@@ -42,7 +54,10 @@ from ..tcp_ik import joints_along
 MIN_SPAN = 0.1  # s: a plan must cover this much to be played
 HISTORY = 0.4  # s of knots already played kept in the curve
 LAM = 1e-4  # smoothing spline penalty: within ~0.65 deg of the plan's joints on a recorded demo
-BLEND = 0.2  # s for a new curve to reach its plan from the setpoint playing; plans arrive every 0.04 s
+BLEND = 0.2  # s, the shortest span for a new curve to reach its plan from the setpoint playing
+SPAN_STEP = 1.25  # each longer span tried is this much longer: within 25 % of the shortest within the limits
+MAX_SPAN = 2.0  # s: a gap the limits cannot close sooner is closed over this, the speed gate clipping the rest
+SPEED_LIMIT = np.array(list(JC_VELOCITY.values()))  # rad/s, s0 .. w2: the speed gate's
 MAX_IK_ERROR = 0.06  # m: reachable plans solve to well under a millimetre, a clipped one to tens of mm or more
 MIN_KNOTS = 5  # followable knots needed to move at all, the fewest the smoothing spline can fit
 REPORT_KNOTS = 8  # a plan cut below this is logged: the next plan replaces any further knots before they play
@@ -73,19 +88,48 @@ class SmoothJoints:
         )
 
 
+def quintic(e, v, a, T):
+    """(6, n) coefficients c_k of sum c_k s^k: (e, v, a) at s = 0 and all zero at s = T."""
+    ends = np.array([[T**3, T**4, T**5], [3 * T**2, 4 * T**3, 5 * T**4], [6 * T, 12 * T**2, 20 * T**3]])
+    start = np.array([e + v * T + a * T**2 / 2, v + a * T, a])  # what the first three terms reach at T
+    return np.vstack([e, v, a / 2, np.linalg.solve(ends, -start)])
+
+
+def blend_span(curve, t, e, v, a, limit=SPEED_LIMIT, acceleration=None, samples=40):
+    """The shortest span from BLEND (steps of SPAN_STEP, at most MAX_SPAN) over which closing the offset
+    (e, v, a) keeps `curve`'s velocity plus the offset's within `limit`, and the offset's acceleration within
+    `acceleration` (default LIMITS.acceleration), on every joint (as many as `e` has, in order)."""
+    limit = np.asarray(limit, dtype=float)[: len(e)]
+    acceleration = np.asarray(LIMITS.acceleration if acceleration is None else acceleration, dtype=float)[: len(e)]
+    k = np.arange(6)
+    plan = np.array([curve(t + si)[1] for si in np.linspace(0.0, MAX_SPAN, samples * 4)])
+    # Never tighter than what plays at the switch: an offset can only start from it.
+    limit = np.maximum(limit, np.abs(plan[0] + v))
+    acceleration = np.maximum(acceleration, np.abs(a))
+    T = BLEND
+    while True:
+        s = np.linspace(0.0, T, samples)
+        c = quintic(e, v, a, T)
+        speed = (k[1:] * s[:, None] ** (k[1:] - 1)) @ c[1:]  # (samples, n): the offset's
+        accel = (k[2:] * (k[2:] - 1) * s[:, None] ** (k[2:] - 2)) @ c[2:]
+        own = plan[np.searchsorted(np.linspace(0.0, MAX_SPAN, samples * 4), s).clip(0, len(plan) - 1)]
+        if (np.all(np.abs(own + speed) <= limit) and np.all(np.abs(accel) <= acceleration)) or T >= MAX_SPAN:
+            return min(T, MAX_SPAN)
+        T *= SPAN_STEP
+
+
 class Continued:
     """`curve` (replay.Trajectory's interface) from local time `t` on, offset so that at `t` it plays
-    (q, qd, qdd): the offset decays to zero along a quintic over `span` s."""
+    (q, qd, qdd): the offset decays to zero along a quintic over `span` s, by default the shortest within
+    the speed gate's limits (blend_span)."""
 
-    def __init__(self, curve, t, q, qd, qdd, span=BLEND):
-        self.curve, self.t, self.span, self.duration = curve, float(t), float(span), curve.duration
+    def __init__(self, curve, t, q, qd, qdd, span=None):
+        self.curve, self.t, self.duration = curve, float(t), curve.duration
         e = np.subtract(q, curve(t)[0])
         v = np.subtract(qd, curve(t)[1])
         a = np.subtract(qdd, curve(t)[2])
-        T = self.span
-        ends = np.array([[T**3, T**4, T**5], [3 * T**2, 4 * T**3, 5 * T**4], [6 * T, 12 * T**2, 20 * T**3]])
-        start = np.array([e + v * T + a * T**2 / 2, v + a * T, a])  # what the first three terms reach at T
-        self.coefficients = np.vstack([e, v, a / 2, np.linalg.solve(ends, -start)])  # (6, 7), c_k s^k
+        self.span = float(blend_span(curve, self.t, e, v, a) if span is None else span)
+        self.coefficients = quintic(e, v, a, self.span)  # (6, 7), c_k s^k
 
     def __call__(self, t):
         q, qd, qdd = self.curve(t)
