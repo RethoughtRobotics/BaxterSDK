@@ -1,0 +1,21 @@
+---
+# Per-camera image processing parameters for `ros2 run baxter_interface cameras`.
+# Edit gains/gamma or override `config_file` / `enabled` via ROS 2 parameters.
+# Run `scripts/calibrate_wrist_cameras.py` to regenerate values and optional vignetting maps.
+left_hand_camera:
+  wb_gains_bgr:
+    - 1.0066
+    - 1.0
+    - 1.0403
+  gamma: 1.4
+  vignetting_file: left_hand_camera_vignetting.npy
+right_hand_camera:
+  wb_gains_bgr:
+    - 0.993
+    - 1.0
+    - 1.0202
+  gamma: 1.4
+  vignetting_file: right_hand_camera_vignetting.npy
+_meta:
+  created: '2026-11-17T14:34:36'
+  description: Fixed camera corrections for Baxter wrist cameras.

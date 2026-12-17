@@ -175,8 +175,9 @@ def robot_model(ws_dir, out, prefixes):
     by each visual's origin (simple-easyhec's example ignores it; Baxter's visuals are offset from their links)."""
     from easyhec.utils.utils_3d import merge_meshes
     from urchin import URDF
+    import xacro
 
-    text = (ws_dir / 'src/baxter_description/urdf/baxter.urdf').read_text()
+    text = xacro.process_file(str(ws_dir / 'src/baxter_description/urdf/baxter.urdf.xacro')).toxml()
     for pkg in ('baxter_description', 'rethink_ee_description'):
         text = text.replace(f'package://{pkg}/', f'{ws_dir / "src" / pkg}/')
     resolved = out / 'baxter_resolved.urdf'

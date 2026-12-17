@@ -12,6 +12,7 @@ setup(
         (
             'share/' + package_name + '/config',
             [
+                'config/cameras.yaml',
                 'config/param.yaml',
                 'config/third_eye.yaml',
                 'config/third_eye_zed.yaml',
@@ -20,6 +21,7 @@ setup(
         (
             'share/' + package_name + '/launch',
             [
+                'launch/cameras.launch.py',
                 'launch/third_eye_zed.launch.py',
             ],
         ),
@@ -38,6 +40,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'cameras = baxter_interface.cameras:main',
             'gripper_action_server = baxter_interface.gripper_action_server:main',
             'head_action_server = baxter_interface.head_action_server:main',
             'joint_trajectory_action_server = baxter_interface.joint_trajectory_action_server:main',
