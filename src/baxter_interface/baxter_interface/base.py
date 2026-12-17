@@ -20,7 +20,7 @@ class BaxterNode(Node, ABC):
         class TuckArms(BaxterNode):
             def __init__(self):
                 super().__init__('tuck_arms')
-                self._limb = Limb(self, 'left')
+                self._limb = Limb('left', self)
 
             def run(self):
                 while rclpy.ok():

@@ -36,7 +36,7 @@ import time
 import cv2
 import cv_bridge
 import rclpy
-import rclpy.node as Node
+from rclpy.node import Node
 from sensor_msgs.msg import (
     Image,
 )

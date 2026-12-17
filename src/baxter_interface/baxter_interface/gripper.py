@@ -605,7 +605,6 @@ class Gripper(object):
         From minimum/closed (0.0) to maximum/open (100.0)
         """
         if self.type() == 'custom':
-            self._node.get_logger().info('custom')
             return self._capability_warning('command_position')
 
         if not self._state.calibrated:
@@ -624,7 +623,6 @@ class Gripper(object):
         if self.type() == 'electric':
 
             def cmd_test():
-                self._node.get_logger().info('electric')
                 return (fabs(self._state.position - position) < self._parameters['dead_zone']) or self._state.gripping
 
             return self.command(cmd, block, test=cmd_test, timeout=timeout, args=arguments)

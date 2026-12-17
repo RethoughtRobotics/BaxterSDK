@@ -28,7 +28,6 @@
 import errno
 
 import rclpy
-import rclpy.node as Node
 from baxter_core_msgs.msg import (
     CameraControl,
     CameraSettings,
@@ -39,6 +38,7 @@ from baxter_core_msgs.srv import (
     OpenCamera,
 )
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.node import Node
 
 
 class CameraController(object):

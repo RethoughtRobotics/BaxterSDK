@@ -28,11 +28,11 @@
 import errno
 
 import baxter_dataflow
-import rclpy.node as Node
 from baxter_core_msgs.msg import (
     AnalogIOState,
     AnalogOutputCommand,
 )
+from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 

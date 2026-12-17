@@ -16,7 +16,7 @@ setup(
     zip_safe=True,
     maintainer='Andnet DeBoer',
     maintainer_email='deboerandnet@gmail.com',
-    description='TODO: Package description',
+    description='Example scripts for the Baxter ROS 2 SDK.',
     license='MIT',
     extras_require={
         'test': [

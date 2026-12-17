@@ -53,7 +53,7 @@ class CalibrateArm(baxter_interface.RobustController):
         # Initialize RobustController, use 10 minute timeout for the
         # CalibrateArm process
         super(CalibrateArm, self).__init__(
-            self._node, f'robustcontroller/{limb}/CalibrateArm', enable_msg, disable_msg, 10 * 60
+            node, f'robustcontroller/{limb}/CalibrateArm', enable_msg, disable_msg, 10 * 60
         )
 
 
@@ -61,7 +61,7 @@ def gripper_removed(node, side):
     """
     Verify grippers are removed for calibration/tare.
     """
-    gripper = baxter_interface.Gripper(node, side)
+    gripper = baxter_interface.Gripper(side, node=node)
     if gripper.type() != 'custom':
         node.get_logger().error('Cannot calibrate with grippers attached. Remove grippers before calibration!')
         return False
@@ -79,34 +79,38 @@ def main():
     rclpy.init()
     node = Node(f'rsdk_calibrate_arm_{arm}')
 
-    print('Preparing to calibrate...')
-    gripper_warn = '\nIMPORTANT: Make sure to remove grippers and other attachments before running calibrate.\n'
-    print(gripper_warn)
-    if not gripper_removed(node, arm):
-        return 1
-
-    rs = baxter_interface.RobotEnable(node)
-    rs.enable()
-    cat = CalibrateArm(node, arm)
-    node.get_logger().info(f'Running calibrate on {arm} arm')
-
-    error = None
     try:
-        cat.run()
-    except Exception as e:
-        error = e.strerror
-    finally:
+        print('Preparing to calibrate...')
+        gripper_warn = '\nIMPORTANT: Make sure to remove grippers and other attachments before running calibrate.\n'
+        print(gripper_warn)
+        if not gripper_removed(node, arm):
+            return 1
+
+        rs = baxter_interface.RobotEnable(node)
+        rs.enable(node)
+        cat = CalibrateArm(node, arm)
+        node.get_logger().info(f'Running calibrate on {arm} arm')
+
+        error = None
         try:
-            rs.disable()
-        except Exception:
-            pass
+            cat.run()
+        except Exception as e:
+            error = str(e)
+        finally:
+            try:
+                rs.disable(node)
+            except Exception:
+                pass
 
-    if error is None:
-        node.get_logger().info('Calibrate arm finished')
-    else:
-        node.get_logger().error(f'Calibrate arm failed: {error}')
+        if error is None:
+            node.get_logger().info('Calibrate arm finished')
+        else:
+            node.get_logger().error(f'Calibrate arm failed: {error}')
 
-    return 0 if error is None else 1
+        return 0 if error is None else 1
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 if __name__ == '__main__':

@@ -73,8 +73,8 @@ class JointPositionJoystick(BaxterNode):
 
     def __init__(self, joystick_type: str):
         super().__init__('rsdk_joint_position_joystick')
-        self._left = baxter_interface.Limb(self, 'left')
-        self._right = baxter_interface.Limb(self, 'right')
+        self._left = baxter_interface.Limb('left', self)
+        self._right = baxter_interface.Limb('right', self)
         self._grip_left = baxter_interface.Gripper('left', False, self)
         self._grip_right = baxter_interface.Gripper('right', False, self)
         self._rs = baxter_interface.RobotEnable(self)

@@ -1,8 +1,8 @@
 """
 Baxter real-robot bringup.
 
-Assumes the baxter_bridge Docker container is already running:
-  docker run --rm --network=host baxter_bridge:latest .
+Assumes the baxter-zenoh Docker container is already running:
+  docker run --rm --network=host ghcr.io/rethoughtrobotics/baxter-zenoh:latest
 
 Usage:
   ros2 launch baxter_moveit_config baxter.launch.py
@@ -42,7 +42,11 @@ def generate_launch_description():
         Node(
             package='tf2_ros',
             executable='static_transform_publisher',
-            arguments=['0', '0', '0', '0', '0', '0', 'base', 'reference/base'],
+            arguments=[
+                '--x', '0', '--y', '0', '--z', '0',
+                '--roll', '0', '--pitch', '0', '--yaw', '0',
+                '--frame-id', 'base', '--child-frame-id', 'reference/base',
+            ],
         )
     )
 
