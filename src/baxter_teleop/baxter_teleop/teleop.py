@@ -524,7 +524,7 @@ class Teleop:
             held = self._cuff.held
             if self.torque_when_held and cuff_was_held and not held:
                 # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
-                # plan fades in from there over FADE.
+                # plan starts from there.
                 target.reset()
                 self.raw_output.hold_at(self._current_q())
                 self._while_held.unlatch()
