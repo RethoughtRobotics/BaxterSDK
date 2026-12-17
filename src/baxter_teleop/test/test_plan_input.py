@@ -8,6 +8,7 @@ from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
 from scipy.spatial.transform import Rotation
 
+from baxter_interface.speed_gate import JC_VELOCITY, SpeedGate
 from baxter_teleop.inputs.plan import FADE, MAX_IK_ERROR, PlanTarget, followable
 from baxter_teleop.kinematics import ArmKinematics
 from baxter_teleop.outputs.replay_stream import ReplayStream
@@ -198,16 +199,22 @@ def test_followable_stops_at_the_first_unreached_knot():
     assert followable(np.array([0.5 * MAX_IK_ERROR] * 5)) == 5
 
 
-def test_the_stream_never_steps_a_joint_faster_than_its_limit():
-    sent, clock = [], [0.0]
-    stream = ReplayStream(sent.append, lambda: clock[0])
+def test_a_jump_in_the_stream_reaches_baxter_at_the_speed_gate_limit():
+    """The stream sends what its trajectory says; the arm's SpeedGate, which every sender passes, limits it."""
+    clock = [0.0]
+    gate = SpeedGate(lambda: clock[0])
+    names = [f'left_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')]
+    gate.measured = lambda: dict(zip(names, HOME))
+    sent = []
+    stream = ReplayStream(lambda s: sent.append(gate.positions(names, s.position)[0]), lambda: clock[0])
     stream.play(lambda t: (HOME + (0.72 if t >= 0.01 else 0.0), np.zeros(7), np.zeros(7)), 0.0)
     stream.tick()
     for k in range(1, 5):
         clock[0] = k * 0.005
         stream.tick()
-    steps = np.abs(np.diff([s.position for s in sent], axis=0))
-    assert np.all(steps <= 1.5 * np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]) * 0.005 + 1e-9)
+    steps = np.abs(np.diff(sent, axis=0))
+    limit = np.array([JC_VELOCITY[n.split('_')[1]] for n in names])
+    assert np.all(steps <= limit * 0.005 + 1e-9)
     assert steps.max() > 0
 
 

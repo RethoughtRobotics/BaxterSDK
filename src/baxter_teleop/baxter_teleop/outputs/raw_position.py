@@ -30,6 +30,8 @@ import time
 
 import numpy as np
 
+from baxter_interface.speed_gate import SpeedGate
+
 from .setpoint import JointLimits, JointSetpointGenerator, Setpoint
 
 # Jerk limit = JERK_FACTOR x the acceleration limit, so full acceleration builds up in 0.1 s. A tuning
@@ -227,6 +229,7 @@ class JointCommandPublisher:
         )
         ns = f'/robot/limb/{arm}/'
         self.names = list(joint_names)
+        self._gate = SpeedGate.of(arm)  # shared with this arm's Limb: one speed limit for every sender
         self._command_pub = node.create_publisher(JointCommand, ns + 'joint_command', qos)
         self._id_pub = (
             node.create_publisher(JointTrajectoryPoint, ns + 'inverse_dynamics_command', qos)
@@ -237,10 +240,15 @@ class JointCommandPublisher:
         self._id_order = [self.names.index(name) for name in limb_joint_names]
 
     def __call__(self, setpoint: Setpoint) -> None:
+        position, clipped = self._gate.positions(self.names, setpoint.position)
+        velocity, acceleration = np.asarray(setpoint.velocity), np.asarray(setpoint.acceleration)
+        if clipped:  # the feedforward of the motion the arm is sent, not of the one asked for
+            limit = self._gate._limits(self.names)
+            velocity, acceleration = np.clip(velocity, -limit, limit), np.zeros_like(acceleration)
         self._command_pub.publish(
             self._JointCommand(
                 mode=self._JointCommand.RAW_POSITION_MODE,
-                command=[float(x) for x in setpoint.position],
+                command=[float(x) for x in position],
                 names=self.names,
             )
         )
@@ -248,9 +256,9 @@ class JointCommandPublisher:
             i = self._id_order
             self._id_pub.publish(
                 self._JointTrajectoryPoint(
-                    positions=[float(x) for x in setpoint.position[i]],
-                    velocities=[float(x) for x in setpoint.velocity[i]],
-                    accelerations=[float(x) for x in setpoint.acceleration[i]],
+                    positions=[float(x) for x in position[i]],
+                    velocities=[float(x) for x in velocity[i]],
+                    accelerations=[float(x) for x in acceleration[i]],
                 )
             )
 

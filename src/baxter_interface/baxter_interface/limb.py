@@ -42,6 +42,7 @@ from std_msgs.msg import (
 )
 
 from baxter_interface import settings
+from baxter_interface.speed_gate import SpeedGate
 
 
 class Limb(object):
@@ -104,6 +105,8 @@ class Limb(object):
         ns = '/robot/limb/' + limb + '/'
 
         self._command_msg = JointCommand()
+        self._gate = SpeedGate.of(limb)  # every position and velocity command passes it
+        self._gate.measured = lambda: dict(self._joint_angle)
 
         self._pub_speed_ratio = node.create_publisher(Float64, ns + 'set_speed_ratio', latch_qos)
 
@@ -356,8 +359,9 @@ class Limb(object):
         @type raw: bool
         @param raw: advanced, direct position control mode
         """
-        self._command_msg.names = list(positions.keys())
-        self._command_msg.command = list(positions.values())
+        names = list(positions.keys())
+        self._command_msg.names = names
+        self._command_msg.command = self._gate.positions(names, list(positions.values()))[0].tolist()
         if raw:
             self._command_msg.mode = JointCommand.RAW_POSITION_MODE
         else:
@@ -376,8 +380,9 @@ class Limb(object):
         @type velocities: dict({str:float})
         @param velocities: joint_name:velocity command
         """
-        self._command_msg.names = list(velocities.keys())
-        self._command_msg.command = list(velocities.values())
+        names = list(velocities.keys())
+        self._command_msg.names = names
+        self._command_msg.command = self._gate.velocities(names, list(velocities.values())).tolist()
         self._command_msg.mode = JointCommand.VELOCITY_MODE
         self._pub_joint_cmd.publish(self._command_msg)
 
