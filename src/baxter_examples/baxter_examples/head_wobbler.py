@@ -31,10 +31,10 @@ from __future__ import print_function
 
 import argparse
 import random
-import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.task import Future
 
 import baxter_interface
 
@@ -77,23 +77,33 @@ class Wobbler(object):
         self._head.set_pan(0.0, timeout=0)
 
     def wobble(self):
-        """
-        Performs the wobbling
-        """
+        """Perform timer-driven head wobbling for 10 ROS seconds via rclpy.spin_until_future_complete."""
         self.set_neutral()
         self._head.command_nod()
-        command_rate = self._node.create_rate(1)
-        control_rate = self._node.create_rate(100)
-        start = time.time()
-        while rclpy.ok() and (time.time() - start < 10.0):
-            angle = random.uniform(-1.5, 1.5)
-            while rclpy.ok() and not (abs(self._head.pan() - angle) <= baxter_interface.HEAD_PAN_ANGLE_TOLERANCE):
-                self._head.set_pan(angle, speed=0.3, timeout=0)
-                control_rate.sleep()
-            command_rate.sleep()
+        target = [random.uniform(-1.5, 1.5)]
+        done = Future()
 
+        def _command_tick():
+            target[0] = random.uniform(-1.5, 1.5)
+
+        def _control_tick():
+            angle = target[0]
+            if abs(self._head.pan() - angle) > baxter_interface.HEAD_PAN_ANGLE_TOLERANCE:
+                self._head.set_pan(angle, speed=0.3, timeout=0)
+
+        def _finish():
+            if not done.done():
+                done.set_result(None)
+
+        cmd_timer = self._node.create_timer(1.0, _command_tick)
+        ctrl_timer = self._node.create_timer(0.01, _control_tick)
+        end_timer = self._node.create_timer(10.0, _finish)
+        try:
+            rclpy.spin_until_future_complete(self._node, done)
+        finally:
+            for t in (end_timer, ctrl_timer, cmd_timer):
+                self._node.destroy_timer(t)
         self._done = True
-        rclpy.shutdown()
 
 
 def main():
@@ -116,6 +126,8 @@ def main():
         wobbler.wobble()
     finally:
         wobbler.clean_shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
     print('Done.')
 
 

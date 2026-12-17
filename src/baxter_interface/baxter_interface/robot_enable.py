@@ -50,6 +50,9 @@ class RobotEnable(object):
         """
         self._state = None
         state_topic = 'robot/state'
+        self._pub_enable = node.create_publisher(Bool, 'robot/set_super_enable', 10)
+        self._pub_reset = node.create_publisher(Empty, 'robot/set_super_reset', 10)
+        self._pub_stop = node.create_publisher(Empty, 'robot/set_super_stop', 10)
         self._state_sub = node.create_subscription(AssemblyState, state_topic, self._state_callback, 10)
 
         baxter_dataflow.wait_for(
@@ -63,14 +66,12 @@ class RobotEnable(object):
         self._state = msg
 
     def _toggle_enabled(self, node: Node, status):
-        pub = node.create_publisher(Bool, 'robot/set_super_enable', 10)
-
         baxter_dataflow.wait_for(
             node,
             test=lambda: self._state.enabled == status,
             timeout=2.0 if status else 5.0,
             timeout_msg=(f'Failed to {"en" if status else "dis"}able robot'),
-            body=lambda: pub.publish(Bool(data=status)),
+            body=lambda: self._pub_enable.publish(Bool(data=status)),
         )
 
         node.get_logger().info(f'Robot {"Enabled" if status else "Disabled"}')
@@ -121,8 +122,6 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
                 and self._state.estop_source == 0
             )
 
-        pub = node.create_publisher(Empty, 'robot/set_super_reset', 10)
-
         if self._state.stopped and self._state.estop_button == AssemblyState.ESTOP_BUTTON_PRESSED:
             node.get_logger().error(error_estop)
             raise IOError(errno.EREMOTEIO, 'Failed to Reset: E-Stop Engaged')
@@ -130,7 +129,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
         node.get_logger().info('Resetting robot...')
         try:
             baxter_dataflow.wait_for(
-                node, test=is_reset, timeout=3.0, timeout_msg=error_env, body=lambda: pub.publish(Empty())
+                node, test=is_reset, timeout=3.0, timeout_msg=error_env, body=lambda: self._pub_reset.publish(Empty())
             )
         except OSError as e:
             if e.errno == errno.ETIMEDOUT:
@@ -144,12 +143,11 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
         Simulate an e-stop button being pressed.  Robot must be reset to clear
         the stopped state.
         """
-        pub = node.create_publisher(Empty, 'robot/set_super_stop', 10)
         baxter_dataflow.wait_for(
             node,
             test=lambda: self._state.stopped,
             timeout=3.0,
             timeout_msg='Failed to stop the robot',
-            body=lambda: pub.publish(Empty()),
+            body=lambda: self._pub_stop.publish(Empty()),
         )
         node.get_logger().info('Robot Stopped')

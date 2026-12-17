@@ -53,9 +53,11 @@ def send_image(path, node: Node):
     img = cv2.imread(path)
     msg = cv_bridge.CvBridge().cv2_to_imgmsg(img, encoding='bgr8')
     pub = node.create_publisher(Image, '/robot/xdisplay', qos)
+    deadline = time.monotonic() + 1.5
+    while rclpy.ok() and pub.get_subscription_count() == 0 and time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=0.05)
     pub.publish(msg)
-    # Sleep to allow for image to be published.
-    # time.sleep(1)
+    rclpy.spin_once(node, timeout_sec=0.1)
 
 
 def send_gif(path, node: Node):

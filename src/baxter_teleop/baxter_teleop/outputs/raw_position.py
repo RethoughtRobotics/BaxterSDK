@@ -339,6 +339,7 @@ class TorqueTargetPublisher:
         from builtin_interfaces.msg import Duration
         from trajectory_msgs.msg import JointTrajectoryPoint
 
+        self._node = node
         self._Point, self._Duration, self.kinematics = JointTrajectoryPoint, Duration, kinematics
         self._pub = node.create_publisher(JointTrajectoryPoint, f'/robot/limb/{arm}/torque_target', 1)
 
@@ -349,7 +350,7 @@ class TorqueTargetPublisher:
 
     def __call__(self, setpoint: Setpoint) -> None:
         q, qd, qdd = setpoint.position, setpoint.velocity, setpoint.acceleration
-        now = time.time_ns()
+        now = self._node.get_clock().now().nanoseconds if hasattr(self._node, 'get_clock') else time.time_ns()
         self._pub.publish(
             self._Point(
                 positions=[float(x) for x in q],

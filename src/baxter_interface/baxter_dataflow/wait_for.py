@@ -26,9 +26,41 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import errno
+import threading
 import time
 
 import rclpy
+from rclpy.task import Future
+
+
+def sleep_ros(node, seconds: float, callback_group=None) -> None:
+    """Sleep `seconds` on the node's ROS clock without deadlocking unspun or active executors.
+
+    When `node` is not attached to an executor, uses `rclpy.spin_until_future_complete` with a
+    one-shot ROS timer; when already spinning on an executor (e.g. a `MultiThreadedExecutor` inside an
+    action server callback), uses a one-shot timer on `callback_group` waking a `threading.Event`.
+    """
+    if seconds <= 0.0 or not rclpy.ok():
+        return
+    if getattr(node, 'executor', None) is None:
+        done = Future()
+        timer = node.create_timer(
+            seconds,
+            lambda: None if done.done() else done.set_result(None),
+            callback_group=callback_group,
+        )
+        try:
+            rclpy.spin_until_future_complete(node, done, timeout_sec=seconds * 2.0 + 0.1)
+        finally:
+            node.destroy_timer(timer)
+        return
+
+    woke = threading.Event()
+    timer = node.create_timer(seconds, woke.set, callback_group=callback_group)
+    try:
+        woke.wait(timeout=seconds * 2.0 + 0.1)
+    finally:
+        node.destroy_timer(timer)
 
 
 def wait_for(node, test, timeout=1.0, raise_on_error=True, rate=100, timeout_msg='timeout expired', body=None):

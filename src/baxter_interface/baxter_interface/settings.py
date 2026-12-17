@@ -25,7 +25,24 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+from rclpy.qos import (
+    DurabilityPolicy,
+    HistoryPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+    qos_profile_sensor_data,
+)
+
 JOINT_ANGLE_TOLERANCE = 0.008726646
+# Shared QoS presets for Baxter hardware topics: SensorData (BEST_EFFORT, VOLATILE) for high-rate
+# sensor streams, and Latched (RELIABLE, TRANSIENT_LOCAL, depth=1) for configuration/static state.
+SENSOR_QOS = qos_profile_sensor_data
+LATCHED_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=1,
+)
 # Home pose: tuck_arms -u and the teleop H key, joints s0 s1 e0 e1 w0 w1 w2. Rethink's untuck hand
 # positions with each {arm}_gripper frame aligned to base: x = -base x, y = +base y, z = down
 # (baxter_description/urdf/baxter.urdf, < 0.01 deg), both hands at the same height and distance.

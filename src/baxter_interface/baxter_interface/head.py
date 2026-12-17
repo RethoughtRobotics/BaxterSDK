@@ -26,6 +26,8 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 
+import threading
+
 import baxter_dataflow
 from baxter_core_msgs.msg import (
     HeadPanCommand,
@@ -51,6 +53,7 @@ class Head(object):
         Constructor.
         """
         self._state = dict()
+        self._state_lock = threading.Lock()
         self._node = node
 
         qos = QoSProfile(
@@ -74,9 +77,10 @@ class Head(object):
         )
 
     def _on_head_state(self, msg):
-        self._state['pan'] = msg.pan
-        self._state['panning'] = msg.is_turning
-        self._state['nodding'] = msg.is_nodding
+        with self._state_lock:
+            self._state['pan'] = msg.pan
+            self._state['panning'] = msg.is_turning
+            self._state['nodding'] = msg.is_nodding
 
     def pan(self):
         """
@@ -85,7 +89,8 @@ class Head(object):
         @rtype: float
         @return: current angle in radians
         """
-        return self._state['pan']
+        with self._state_lock:
+            return self._state['pan']
 
     def nodding(self):
         """
@@ -94,7 +99,8 @@ class Head(object):
         @rtype: bool
         @return: True if the head is currently nodding, False otherwise.
         """
-        return self._state['nodding']
+        with self._state_lock:
+            return self._state['nodding']
 
     def panning(self):
         """
@@ -103,7 +109,8 @@ class Head(object):
         @rtype: bool
         @return: True if the head is currently panning, False otherwise.
         """
-        return self._state['panning']
+        with self._state_lock:
+            return self._state['panning']
 
     def set_pan(self, angle, speed=1.0, timeout=10.0, scale_speed=False):
         """

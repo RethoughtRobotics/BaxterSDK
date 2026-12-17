@@ -26,4 +26,5 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 from .signals import Signal as Signal
+from .wait_for import sleep_ros as sleep_ros
 from .wait_for import wait_for as wait_for

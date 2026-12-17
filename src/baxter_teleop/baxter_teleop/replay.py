@@ -41,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
-from rclpy.executors import TimeoutException
+from rclpy.executors import SingleThreadedExecutor, TimeoutException
 from scipy.interpolate import CubicSpline
 from scipy.signal import savgol_filter
 
@@ -213,7 +213,7 @@ class Replayer:
         commanded=None,
     ):
         self.node, self.arms, self.omega, self.speed, self.lead = node, arms, float(omega), float(speed), float(lead)
-        self.executor = rclpy.get_global_executor()
+        self.executor = SingleThreadedExecutor()
         self.executor.add_node(node)
         self.limbs = {arm: baxter_interface.Limb(arm, node=node) for arm in arms}
         commanded = commanded or {}  # {arm: joints to play instead of the demo's (e.g. rebuilt from its TCP)}

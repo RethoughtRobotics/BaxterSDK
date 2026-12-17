@@ -29,10 +29,10 @@
 
 import argparse
 import sys
-import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.task import Future
 
 import baxter_interface
 
@@ -49,14 +49,22 @@ class NavigatorIO(object):
 
     def blink(self):
         print("Blinking LED's for 10 seconds")
-        rate = self._node.create_rate(10)
-        i = 0
-        while rclpy.ok() and i < 100:
+        done = Future()
+        ticks = [0]
+
+        def _on_tick():
             for nav in self._navs:
                 nav.inner_led = not nav.inner_led
                 nav.outer_led = not nav.outer_led
-            rate.sleep()
-            i += 1
+            ticks[0] += 1
+            if ticks[0] >= 100 and not done.done():
+                done.set_result(None)
+
+        timer = self._node.create_timer(0.1, _on_tick)
+        try:
+            rclpy.spin_until_future_complete(self._node, done)
+        finally:
+            self._node.destroy_timer(timer)
 
     def echo_input(self):
         def b0_pressed(v):
@@ -79,9 +87,12 @@ class NavigatorIO(object):
 
         print('Press input buttons on the left navigator, input will be echoed here.')
 
-        end_time = time.time() + 10.0
-        while rclpy.ok() and time.time() < end_time:
-            rclpy.spin_once(self._node, timeout_sec=0.1)
+        done = Future()
+        timer = self._node.create_timer(10.0, lambda: None if done.done() else done.set_result(None))
+        try:
+            rclpy.spin_until_future_complete(self._node, done)
+        finally:
+            self._node.destroy_timer(timer)
 
 
 def main():
@@ -123,7 +134,11 @@ def main():
     )
     args = parser.parse_args()
 
-    args.action()
+    try:
+        args.action()
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
     return 0
 
 

@@ -29,33 +29,29 @@
 Baxter RSDK Gripper Action Server
 """
 
-import time
 from math import fabs
+import threading
 
 import rclpy
 from control_msgs.action import GripperCommand
 from rcl_interfaces.msg import SetParametersResult
-from rclpy.action import ActionServer
+from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 
+import baxter_dataflow
 import baxter_interface
 
 
 class GripperActionServer(object):
     def __init__(self, gripper, node: Node):
         self._node = node
+        self._param_lock = threading.Lock()
+        self._goal_lock = threading.Lock()
         self._dyn = self._load_params(node, gripper)
         self._ee = gripper + '_gripper'
-
-        def _on_set_parameters(params):
-            for param in params:
-                if param.name in self._dyn:
-                    self._dyn[param.name] = param.value
-            return SetParametersResult(successful=True)
-
-        node.add_on_set_parameters_callback(_on_set_parameters)
         self._ns = 'robot/end_effector/' + self._ee + '/gripper_action'
+        self._action_name = self._node.get_name()
         self._gripper = baxter_interface.Gripper(gripper, node=self._node)
         self._type = self._gripper.type()
         if self._type == 'custom':
@@ -79,20 +75,27 @@ class GripperActionServer(object):
                 self._node.get_logger().error(msg)
                 return
 
+        self._prm = self._gripper.parameters()
+        self._timeout = 5.0
+        self._cb_group = ReentrantCallbackGroup()
+
+        def _on_set_parameters(params):
+            with self._param_lock:
+                for param in params:
+                    if param.name in self._dyn:
+                        self._dyn[param.name] = param.value
+            return SetParametersResult(successful=True)
+
+        # Register callbacks/servers only after all state accessed by them is initialized.
+        node.add_on_set_parameters_callback(_on_set_parameters)
         self._server = ActionServer(
             self._node,
             GripperCommand,
             self._ns,
             execute_callback=self._on_gripper_action,
-            callback_group=ReentrantCallbackGroup(),
+            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            callback_group=self._cb_group,
         )
-        self._action_name = self._node.get_name()
-
-        self._fdbk = GripperCommand.Feedback()
-        self._result = GripperCommand.Result()
-
-        self._prm = self._gripper.parameters()
-        self._timeout = 5.0
 
     @staticmethod
     def _load_params(node, gripper):
@@ -114,36 +117,39 @@ class GripperActionServer(object):
         return params
 
     def _get_gripper_parameters(self):
-        self._timeout = self._dyn[self._ee + '_timeout']
-        if self._type == 'electric':
-            self._prm['dead_zone'] = self._dyn[self._ee + '_goal']
-            self._prm['velocity'] = self._dyn[self._ee + '_velocity']
-            self._prm['moving_force'] = self._dyn[self._ee + '_moving_force']
-            self._prm['holding_force'] = self._dyn[self._ee + '_holding_force']
-        elif self._type == 'suction':
-            self._prm['vacuum_sensor_threshold'] = self._dyn[self._ee + '_vacuum_threshold']
-            self._prm['blow_off_seconds'] = self._dyn[self._ee + '_blow_off']
+        with self._param_lock:
+            self._timeout = self._dyn[self._ee + '_timeout']
+            if self._type == 'electric':
+                self._prm['dead_zone'] = self._dyn[self._ee + '_goal']
+                self._prm['velocity'] = self._dyn[self._ee + '_velocity']
+                self._prm['moving_force'] = self._dyn[self._ee + '_moving_force']
+                self._prm['holding_force'] = self._dyn[self._ee + '_holding_force']
+            elif self._type == 'suction':
+                self._prm['vacuum_sensor_threshold'] = self._dyn[self._ee + '_vacuum_threshold']
+                self._prm['blow_off_seconds'] = self._dyn[self._ee + '_blow_off']
         self._gripper.set_parameters(parameters=self._prm)
 
-    def _update_feedback(self, position, goal_handle):
+    def _update_feedback(self, position, goal_handle, result=None):
+        fdbk = GripperCommand.Feedback()
         if self._type == 'electric':
-            self._fdbk.position = self._gripper.position()
-            self._fdbk.effort = self._gripper.force()
-            self._fdbk.stalled = self._gripper.force() > self._gripper.parameters()['moving_force']
-            self._fdbk.reached_goal = (
+            fdbk.position = self._gripper.position()
+            fdbk.effort = self._gripper.force()
+            fdbk.stalled = self._gripper.force() > self._gripper.parameters()['moving_force']
+            fdbk.reached_goal = (
                 fabs(self._gripper.position() - position) < self._gripper.parameters()['dead_zone']
             )
         if self._type == 'suction':
-            self._fdbk.effort = self._gripper.vacuum_sensor()
+            fdbk.effort = self._gripper.vacuum_sensor()
             if position >= 100.0:
-                self._fdbk.reached_goal = not self._gripper.sucking() and not self._gripper.blowing()
+                fdbk.reached_goal = not self._gripper.sucking() and not self._gripper.blowing()
             else:
-                self._fdbk.reached_goal = self._gripper.gripping()
-        self._result.position = self._fdbk.position
-        self._result.effort = self._fdbk.effort
-        self._result.stalled = self._fdbk.stalled
-        self._result.reached_goal = self._fdbk.reached_goal
-        goal_handle.publish_feedback(self._fdbk)
+                fdbk.reached_goal = self._gripper.gripping()
+        if result is not None:
+            result.position = fdbk.position
+            result.effort = fdbk.effort
+            result.stalled = fdbk.stalled
+            result.reached_goal = fdbk.reached_goal
+        goal_handle.publish_feedback(fdbk)
 
     def _command_gripper(self, position):
         if self._type == 'electric':
@@ -169,54 +175,56 @@ class GripperActionServer(object):
                 return self._gripper.gripping()
 
     def _on_gripper_action(self, goal_handle):
-        goal = goal_handle.request
-        position = goal.command.position
-        effort = goal.command.max_effort
-        if effort == -1.0:
-            effort = 100.0
+        with self._goal_lock:
+            result = GripperCommand.Result()
+            goal = goal_handle.request
+            position = goal.command.position
+            effort = goal.command.max_effort
+            if effort == -1.0:
+                effort = 100.0
 
-        if self._gripper.error():
-            self._node.get_logger().error('%s: Gripper error - please restart action server.' % (self._action_name,))
+            if self._gripper.error():
+                self._node.get_logger().error('%s: Gripper error - please restart action server.' % (self._action_name,))
+                goal_handle.abort()
+                return result
+
+            self._get_gripper_parameters()
+            self._update_feedback(position, goal_handle, result)
+
+            _period = 1.0 / 20.0
+            start_time = self._node.get_clock().now().nanoseconds * 1e-9
+
+            if self._type == 'electric':
+                if fabs(effort) < 0.0001:
+                    effort = self._prm['moving_force']
+                self._gripper.set_moving_force(effort)
+            elif self._type == 'suction':
+                if fabs(effort) < 0.0001:
+                    effort = self._prm['vacuum_sensor_threshold']
+                self._gripper.set_vacuum_threshold(effort)
+
+            def now_from_start(start):
+                return self._node.get_clock().now().nanoseconds * 1e-9 - start
+
+            while (now_from_start(start_time) < self._timeout or self._timeout < 0.0) and rclpy.ok():
+                _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
+                if goal_handle.is_cancel_requested:
+                    self._gripper.stop()
+                    self._node.get_logger().info('%s: Gripper Action Preempted' % (self._action_name,))
+                    goal_handle.canceled()
+                    return result
+                self._update_feedback(position, goal_handle, result)
+                if self._check_state(position):
+                    goal_handle.succeed()
+                    return result
+                self._command_gripper(position)
+                _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
+                if _remaining > 0.0:
+                    baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
+
+            self._gripper.stop()
+            if rclpy.ok():
+                self._node.get_logger().error('%s: Gripper Command Not Achieved in Allotted Time' % (self._action_name,))
+            self._update_feedback(position, goal_handle, result)
             goal_handle.abort()
-            return self._result
-
-        self._get_gripper_parameters()
-        self._update_feedback(position, goal_handle)
-
-        _period = 1.0 / 20.0
-        start_time = self._node.get_clock().now().nanoseconds * 1e-9
-
-        if self._type == 'electric':
-            if fabs(effort) < 0.0001:
-                effort = self._prm['moving_force']
-            self._gripper.set_moving_force(effort)
-        elif self._type == 'suction':
-            if fabs(effort) < 0.0001:
-                effort = self._prm['vacuum_sensor_threshold']
-            self._gripper.set_vacuum_threshold(effort)
-
-        def now_from_start(start):
-            return self._node.get_clock().now().nanoseconds * 1e-9 - start
-
-        while (now_from_start(start_time) < self._timeout or self._timeout < 0.0) and rclpy.ok():
-            _iter_start = time.time()
-            if goal_handle.is_cancel_requested:
-                self._gripper.stop()
-                self._node.get_logger().info('%s: Gripper Action Preempted' % (self._action_name,))
-                goal_handle.canceled()
-                return self._result
-            self._update_feedback(position, goal_handle)
-            if self._check_state(position):
-                goal_handle.succeed()
-                return self._result
-            self._command_gripper(position)
-            _remaining = _period - (time.time() - _iter_start)
-            if _remaining > 0.0:
-                time.sleep(_remaining)
-
-        self._gripper.stop()
-        if rclpy.ok():
-            self._node.get_logger().error('%s: Gripper Command Not Achieved in Allotted Time' % (self._action_name,))
-        self._update_feedback(position, goal_handle)
-        goal_handle.abort()
-        return self._result
+            return result

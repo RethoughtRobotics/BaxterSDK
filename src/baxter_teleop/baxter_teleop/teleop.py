@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 import rclpy
-from rclpy.executors import TimeoutException
+from rclpy.executors import SingleThreadedExecutor, TimeoutException
 
 import baxter_interface
 from baxter_external_devices.getch import getch
@@ -110,9 +110,9 @@ class Teleop:
 
         self.node = node or rclpy.create_node(f'{arm}_arm_ee_teleop')
         self.torque = torque
-        # Kept on the global executor, so rclpy.spin_once (e.g. in Limb waits) no longer adds and
-        # removes it, which would discard the callbacks still pending; see _spin_pending.
-        self.executor = rclpy.get_global_executor()
+        # Private executor owned by this Teleop instance so wait_for / spin_once never contend
+        # with other nodes or pollute rclpy's global executor.
+        self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.node)
         self.limb = baxter_interface.Limb(arm, node=self.node)
         self.limb.set_joint_position_speed(1.0)
@@ -576,7 +576,8 @@ class Teleop:
             self._home_requested = True
 
     def close(self):
-        """Stop the raw output's stream thread, if any, and destroy the node."""
+        """Stop the raw output's stream thread, if any, shut down our executor, and destroy the node."""
         if self.raw_output is not None:
             self.raw_output.close()
+        self.executor.shutdown()
         self.node.destroy_node()

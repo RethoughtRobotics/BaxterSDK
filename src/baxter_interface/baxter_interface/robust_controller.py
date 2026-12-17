@@ -27,6 +27,7 @@
 
 import errno
 
+import baxter_dataflow
 import rclpy
 from baxter_core_msgs.msg import (
     RobustControllerStatus,
@@ -90,7 +91,6 @@ class RobustController(object):
     def _run_loop(self):
         # RobustControllers need messages at < 1Hz in order to continue
         # their current operation.
-        rate = self._node.create_rate(2)
         start = self._node.get_clock().now()
 
         while rclpy.ok():
@@ -111,16 +111,14 @@ class RobustController(object):
             elif self._state == self.STATE_IDLE:
                 break
 
-            rate.sleep()
+            baxter_dataflow.sleep_ros(self._node, 0.5)
 
     def _on_shutdown(self):
-        rate = self._node.create_rate(2)
-
-        while not self._state == self.STATE_IDLE:
-            self._command_pub.publish(self._disable_msg)
-            rate.sleep()
-
-        self._return = errno.ECONNABORTED
+        if self._state != self.STATE_IDLE:
+            if rclpy.ok():
+                self._command_pub.publish(self._disable_msg)
+            self._state = self.STATE_STOPPING
+            self._return = errno.ECONNABORTED
 
     def run(self):
         """

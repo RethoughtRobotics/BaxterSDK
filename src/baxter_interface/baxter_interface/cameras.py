@@ -10,13 +10,16 @@ enabled, and publishes ``/cameras/<name>/image/processed`` plus a JPEG copy on
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Any
 
 from ament_index_python.packages import get_package_share_directory
 import cv2
 import numpy as np
+from rcl_interfaces.msg import IntegerRange, ParameterDescriptor, SetParametersResult
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
 import yaml
 
@@ -106,28 +109,51 @@ class CamerasNode(Node):
 
     def __init__(self) -> None:
         super().__init__('cameras')
-        self.declare_parameter('config_file', str(default_config_path()))
-        self.declare_parameter('enabled', True)
-        self.declare_parameter('jpeg_quality', 90)
-        self.declare_parameter('cameras', list(DEFAULT_CAMERAS))
+        self._lock = threading.Lock()
+        self.declare_parameter(
+            'config_file',
+            str(default_config_path()),
+            ParameterDescriptor(description='Path to wrist camera correction YAML', read_only=True),
+        )
+        self.declare_parameter(
+            'enabled',
+            True,
+            ParameterDescriptor(description='Enable color/gamma/vignetting processing (false = passthrough)'),
+        )
+        self.declare_parameter(
+            'jpeg_quality',
+            90,
+            ParameterDescriptor(
+                description='JPEG compression quality (1-100)',
+                integer_range=[IntegerRange(from_value=1, to_value=100, step=1)],
+            ),
+        )
+        self.declare_parameter(
+            'cameras',
+            list(DEFAULT_CAMERAS),
+            ParameterDescriptor(description='Camera names under /cameras/<name>/image', read_only=True),
+        )
 
-        config_path = Path(str(self.get_parameter('config_file').value))
+        self._config_path = Path(str(self.get_parameter('config_file').value))
         self._enabled = bool(self.get_parameter('enabled').value)
         self._jpeg_quality = int(self.get_parameter('jpeg_quality').value)
-        cameras = [str(c) for c in self.get_parameter('cameras').value]
+        self._cameras = [str(c) for c in self.get_parameter('cameras').value]
 
-        self._corrections = load_camera_config(config_path, cameras) if self._enabled else {}
+        self._corrections = load_camera_config(self._config_path, self._cameras) if self._enabled else {}
         if self._enabled and not self._corrections:
-            self.get_logger().info(f'No active entries in {config_path}; publishing passthrough streams')
+            self.get_logger().info(f'No active entries in {self._config_path}; publishing passthrough streams')
+        self.add_on_set_parameters_callback(self._on_parameters)
 
         self._pubs: dict[str, Any] = {}
         self._jpeg_pubs: dict[str, Any] = {}
-        for cam in cameras:
+        for cam in self._cameras:
             self._pubs[cam] = self.create_publisher(Image, f'/cameras/{cam}/image/processed', 1)
             self._jpeg_pubs[cam] = self.create_publisher(
                 CompressedImage, f'/cameras/{cam}/image/processed/compressed', 1
             )
-            self.create_subscription(Image, f'/cameras/{cam}/image', lambda msg, c=cam: self._on_image(c, msg), 1)
+            self.create_subscription(
+                Image, f'/cameras/{cam}/image', lambda msg, c=cam: self._on_image(c, msg), qos_profile_sensor_data
+            )
             corr = self._corrections.get(cam)
             if corr:
                 vig_status = 'yes' if corr['vignetting'] is not None else 'no'
@@ -137,9 +163,25 @@ class CamerasNode(Node):
             else:
                 self.get_logger().info(f'{cam}: passthrough (no correction entry or disabled)')
 
+    def _on_parameters(self, params) -> SetParametersResult:
+        with self._lock:
+            for param in params:
+                if param.name == 'enabled':
+                    enabled = bool(param.value)
+                    self._enabled = enabled
+                    self._corrections = load_camera_config(self._config_path, self._cameras) if enabled else {}
+                elif param.name == 'jpeg_quality':
+                    q = int(param.value)
+                    if not 1 <= q <= 100:
+                        return SetParametersResult(successful=False, reason='jpeg_quality must be in [1, 100]')
+                    self._jpeg_quality = q
+        return SetParametersResult(successful=True)
+
     def _on_image(self, cam: str, msg: Image) -> None:
         bgr = decode_image(msg)
-        corr = self._corrections.get(cam)
+        with self._lock:
+            corr = self._corrections.get(cam)
+            jpeg_quality = self._jpeg_quality
         if corr is not None:
             result = apply_corrections(bgr, corr['vignetting'], corr['wb'], corr['gamma'], corr['lut'])
         else:
@@ -155,7 +197,7 @@ class CamerasNode(Node):
         out.data = result.tobytes()
         self._pubs[cam].publish(out)
 
-        ok, jpeg = cv2.imencode('.jpg', result, [cv2.IMWRITE_JPEG_QUALITY, self._jpeg_quality])
+        ok, jpeg = cv2.imencode('.jpg', result, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
         if ok:
             self._jpeg_pubs[cam].publish(
                 CompressedImage(header=msg.header, format='bgr8; jpeg compressed bgr8', data=jpeg.tobytes())

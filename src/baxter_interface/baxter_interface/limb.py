@@ -27,6 +27,7 @@
 
 import collections
 from copy import deepcopy
+import threading
 
 import baxter_dataflow
 from baxter_core_msgs.msg import (
@@ -63,6 +64,8 @@ class Limb(object):
         """
         self._node = node
         self.name = limb
+        self._state_lock = threading.Lock()
+        self._cmd_lock = threading.Lock()
         self._joint_angle = dict()
         self._joint_velocity = dict()
         self._joint_effort = dict()
@@ -106,7 +109,7 @@ class Limb(object):
 
         self._command_msg = JointCommand()
         self._gate = SpeedGate.of(limb)  # every position and velocity command passes it
-        self._gate.measured = lambda: dict(self._joint_angle)
+        self._gate.measured = self.joint_angles
 
         self._pub_speed_ratio = node.create_publisher(Float64, ns + 'set_speed_ratio', latch_qos)
 
@@ -131,24 +134,25 @@ class Limb(object):
             self.name.capitalize(),
             joint_state_topic,
         )
-        baxter_dataflow.wait_for(node, lambda: len(self._joint_angle.keys()) > 0, timeout_msg=err_msg)
+        baxter_dataflow.wait_for(node, lambda: len(self.joint_angles()) > 0, timeout_msg=err_msg)
         err_msg = ('%s limb init failed to get current endpoint_state from %s') % (
             self.name.capitalize(),
             ns + 'endpoint_state',
         )
-        baxter_dataflow.wait_for(node, lambda: len(self._cartesian_pose.keys()) > 0, timeout_msg=err_msg)
+        baxter_dataflow.wait_for(node, lambda: len(self.endpoint_pose()) > 0, timeout_msg=err_msg)
 
     def _on_joint_states(self, msg):
-        for idx, name in enumerate(msg.name):
-            if name in self._joint_names[self.name]:
-                self._joint_angle[name] = msg.position[idx]
-                self._joint_velocity[name] = msg.velocity[idx]
-                self._joint_effort[name] = msg.effort[idx]
+        with self._state_lock:
+            for idx, name in enumerate(msg.name):
+                if name in self._joint_names[self.name]:
+                    self._joint_angle[name] = msg.position[idx]
+                    self._joint_velocity[name] = msg.velocity[idx]
+                    self._joint_effort[name] = msg.effort[idx]
 
     def _on_endpoint_states(self, msg):
         # Comments in this private method are for documentation purposes.
         # _pose = {'position': (x, y, z), 'orientation': (x, y, z, w)}
-        self._cartesian_pose = {
+        pose = {
             'position': self.Point(
                 msg.pose.position.x,
                 msg.pose.position.y,
@@ -162,7 +166,7 @@ class Limb(object):
             ),
         }
         # _twist = {'linear': (x, y, z), 'angular': (x, y, z)}
-        self._cartesian_velocity = {
+        velocity = {
             'linear': self.Point(
                 msg.twist.linear.x,
                 msg.twist.linear.y,
@@ -175,7 +179,7 @@ class Limb(object):
             ),
         }
         # _wrench = {'force': (x, y, z), 'torque': (x, y, z)}
-        self._cartesian_effort = {
+        effort = {
             'force': self.Point(
                 msg.wrench.force.x,
                 msg.wrench.force.y,
@@ -187,6 +191,10 @@ class Limb(object):
                 msg.wrench.torque.z,
             ),
         }
+        with self._state_lock:
+            self._cartesian_pose = pose
+            self._cartesian_velocity = velocity
+            self._cartesian_effort = effort
 
     def joint_names(self):
         """
@@ -207,7 +215,8 @@ class Limb(object):
         @rtype: float
         @return: angle in radians of individual joint
         """
-        return self._joint_angle[joint]
+        with self._state_lock:
+            return self._joint_angle[joint]
 
     def joint_angles(self):
         """
@@ -216,7 +225,8 @@ class Limb(object):
         @rtype: dict({str:float})
         @return: unordered dict of joint name Keys to angle (rad) Values
         """
-        return dict(self._joint_angle)
+        with self._state_lock:
+            return dict(self._joint_angle)
 
     def joint_velocity(self, joint):
         """
@@ -227,7 +237,8 @@ class Limb(object):
         @rtype: float
         @return: velocity in radians/s of individual joint
         """
-        return self._joint_velocity[joint]
+        with self._state_lock:
+            return self._joint_velocity[joint]
 
     def joint_velocities(self):
         """
@@ -236,7 +247,8 @@ class Limb(object):
         @rtype: dict({str:float})
         @return: unordered dict of joint name Keys to velocity (rad/s) Values
         """
-        return dict(self._joint_velocity)
+        with self._state_lock:
+            return dict(self._joint_velocity)
 
     def joint_effort(self, joint):
         """
@@ -247,7 +259,8 @@ class Limb(object):
         @rtype: float
         @return: effort in Nm of individual joint
         """
-        return self._joint_effort[joint]
+        with self._state_lock:
+            return self._joint_effort[joint]
 
     def joint_efforts(self):
         """
@@ -256,7 +269,8 @@ class Limb(object):
         @rtype: dict({str:float})
         @return: unordered dict of joint name Keys to effort (Nm) Values
         """
-        return dict(self._joint_effort)
+        with self._state_lock:
+            return dict(self._joint_effort)
 
     def endpoint_pose(self):
         """
@@ -272,7 +286,8 @@ class Limb(object):
           - 'orientation': quaternion x,y,z,w in named tuple
                            L{Limb.Quaternion}
         """
-        return deepcopy(self._cartesian_pose)
+        with self._state_lock:
+            return deepcopy(self._cartesian_pose)
 
     def endpoint_velocity(self):
         """
@@ -288,7 +303,8 @@ class Limb(object):
           - 'angular': Angular velocity around x,y,z axes in named tuple
                        L{Limb.Point}
         """
-        return deepcopy(self._cartesian_velocity)
+        with self._state_lock:
+            return deepcopy(self._cartesian_velocity)
 
     def endpoint_effort(self):
         """
@@ -304,7 +320,8 @@ class Limb(object):
           - 'torque': Torque around x,y,z axes in named tuple
                       L{Limb.Point}
         """
-        return deepcopy(self._cartesian_effort)
+        with self._state_lock:
+            return deepcopy(self._cartesian_effort)
 
     def set_command_timeout(self, timeout):
         """
@@ -360,13 +377,13 @@ class Limb(object):
         @param raw: advanced, direct position control mode
         """
         names = list(positions.keys())
-        self._command_msg.names = names
-        self._command_msg.command = self._gate.positions(names, list(positions.values()))[0].tolist()
-        if raw:
-            self._command_msg.mode = JointCommand.RAW_POSITION_MODE
-        else:
-            self._command_msg.mode = JointCommand.POSITION_MODE
-        self._pub_joint_cmd.publish(self._command_msg)
+        command = self._gate.positions(names, list(positions.values()))[0].tolist()
+        mode = JointCommand.RAW_POSITION_MODE if raw else JointCommand.POSITION_MODE
+        with self._cmd_lock:
+            self._command_msg.names = names
+            self._command_msg.command = command
+            self._command_msg.mode = mode
+            self._pub_joint_cmd.publish(self._command_msg)
 
     def set_joint_velocities(self, velocities):
         """
@@ -381,10 +398,12 @@ class Limb(object):
         @param velocities: joint_name:velocity command
         """
         names = list(velocities.keys())
-        self._command_msg.names = names
-        self._command_msg.command = self._gate.velocities(names, list(velocities.values())).tolist()
-        self._command_msg.mode = JointCommand.VELOCITY_MODE
-        self._pub_joint_cmd.publish(self._command_msg)
+        command = self._gate.velocities(names, list(velocities.values())).tolist()
+        with self._cmd_lock:
+            self._command_msg.names = names
+            self._command_msg.command = command
+            self._command_msg.mode = JointCommand.VELOCITY_MODE
+            self._pub_joint_cmd.publish(self._command_msg)
 
     def set_joint_torques(self, torques):
         """
@@ -398,10 +417,13 @@ class Limb(object):
         @type torques: dict({str:float})
         @param torques: joint_name:torque command
         """
-        self._command_msg.names = list(torques.keys())
-        self._command_msg.command = list(torques.values())
-        self._command_msg.mode = JointCommand.TORQUE_MODE
-        self._pub_joint_cmd.publish(self._command_msg)
+        names = list(torques.keys())
+        command = list(torques.values())
+        with self._cmd_lock:
+            self._command_msg.names = names
+            self._command_msg.command = command
+            self._command_msg.mode = JointCommand.TORQUE_MODE
+            self._pub_joint_cmd.publish(self._command_msg)
 
     def move_to_neutral(self, timeout=15.0):
         """
@@ -445,11 +467,11 @@ class Limb(object):
 
         def genf(joint, angle):
             def joint_diff():
-                return abs(angle - self._joint_angle[joint])
+                return abs(angle - self.joint_angle(joint))
 
             return joint_diff
 
-        diffs = [genf(j, a) for j, a in positions.items() if j in self._joint_angle]
+        diffs = [genf(j, a) for j, a in positions.items() if j in cmd]
         self.set_joint_positions(filtered_cmd())
         return baxter_dataflow.wait_for(
             self._node,

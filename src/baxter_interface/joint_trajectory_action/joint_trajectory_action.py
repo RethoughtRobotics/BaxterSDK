@@ -32,16 +32,17 @@ Baxter RSDK Joint Trajectory Action Server
 import bisect
 import math
 import operator
-import time
+import threading
 from copy import deepcopy
 
 import baxter_control
+import baxter_dataflow
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from rcl_interfaces.msg import SetParametersResult
-from rclpy.action import ActionServer
+from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from std_msgs.msg import (
     UInt16,
@@ -57,33 +58,19 @@ from . import bezier, minjerk
 
 class JointTrajectoryActionServer(object):
     def __init__(self, limb, node=None, rate=100.0, mode='position_w_id', interpolation='bezier'):
-        self._dyn = self._load_params(node)
         self._node = node
-
-        def _on_set_parameters(params):
-            for param in params:
-                if param.name in self._dyn:
-                    self._dyn[param.name] = param.value
-            return SetParametersResult(successful=True)
-
-        node.add_on_set_parameters_callback(_on_set_parameters)
+        self._param_lock = threading.Lock()
+        self._dyn = self._load_params(node)
         self._ns = 'robot/limb/' + limb
         self._fjt_ns = limb + '_arm/follow_joint_trajectory'
-        self._server = ActionServer(
-            self._node,
-            FollowJointTrajectory,
-            self._fjt_ns,
-            execute_callback=self._on_trajectory_action,
-            callback_group=ReentrantCallbackGroup(),
-        )
+        self._goal_lock = threading.Lock()
+        self._cb_group = ReentrantCallbackGroup()
         self._action_name = self._node.get_name()
         self._limb = baxter_interface.Limb(limb, self._node)
         self._enable = baxter_interface.RobotEnable(node=self._node)
         self._name = limb
         self._interpolation = interpolation
-        self._cuff = baxter_interface.DigitalIO('%s_lower_cuff' % (limb,), self._node)
-        self._cuff.state_changed.connect(self._cuff_cb)
-        # Verify joint control mode
+        # Verify joint control mode before advertising the action server
         self._mode = mode
         if self._mode != 'position' and self._mode != 'position_w_id' and self._mode != 'velocity':
             self._node.get_logger().error(
@@ -98,9 +85,6 @@ class JointTrajectoryActionServer(object):
             return
         self._alive = True
         self._cuff_state = False
-        # Action Feedback/Result
-        self._fdbk = FollowJointTrajectory.Feedback()
-        self._result = FollowJointTrajectory.Result()
 
         # Controller parameters from arguments, messages, and dynamic
         # reconfigure
@@ -127,6 +111,26 @@ class JointTrajectoryActionServer(object):
         self._pub_rate.publish(msg)
 
         self._pub_ff_cmd = self._node.create_publisher(JointTrajectoryPoint, self._ns + '/inverse_dynamics_command', 1)
+
+        def _on_set_parameters(params):
+            with self._param_lock:
+                for param in params:
+                    if param.name in self._dyn:
+                        self._dyn[param.name] = param.value
+            return SetParametersResult(successful=True)
+
+        # Register callbacks/servers only after all state and publishers are initialized.
+        self._cuff = baxter_interface.DigitalIO('%s_lower_cuff' % (limb,), self._node)
+        self._cuff.state_changed.connect(self._cuff_cb)
+        node.add_on_set_parameters_callback(_on_set_parameters)
+        self._server = ActionServer(
+            self._node,
+            FollowJointTrajectory,
+            self._fjt_ns,
+            execute_callback=self._on_trajectory_action,
+            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            callback_group=self._cb_group,
+        )
 
     @staticmethod
     def _load_params(node):
@@ -174,19 +178,21 @@ class JointTrajectoryActionServer(object):
     def _cuff_cb(self, value):
         self._cuff_state = value
 
-    def _get_trajectory_parameters(self, joint_names, goal, goal_handle):
+    def _get_trajectory_parameters(self, joint_names, goal, goal_handle, result):
         # For each input trajectory, if path, goal, or goal_time tolerances
         # provided, we will use these as opposed to reading from the
         # parameter server/dynamic reconfigure
+        with self._param_lock:
+            dyn = dict(self._dyn)
 
         # Goal time tolerance - time buffer allowing goal constraints to be met
         gt = goal.goal_time_tolerance
         if gt.sec != 0 or gt.nanosec != 0:
             self._goal_time = gt.sec + gt.nanosec * 1e-9
         else:
-            self._goal_time = self._dyn['goal_time']
+            self._goal_time = dyn['goal_time']
         # Stopped velocity tolerance - max velocity at end of execution
-        self._stopped_velocity = self._dyn['stopped_velocity_tolerance']
+        self._stopped_velocity = dyn['stopped_velocity_tolerance']
 
         # Path execution and goal tolerances per joint
         for jnt in joint_names:
@@ -198,11 +204,11 @@ class JointTrajectoryActionServer(object):
                         jnt,
                     )
                 )
-                self._result.error_code = self._result.INVALID_JOINTS
+                result.error_code = result.INVALID_JOINTS
                 goal_handle.abort()
                 return False
             # Path execution tolerance
-            path_error = self._dyn[jnt + '_trajectory']
+            path_error = dyn[jnt + '_trajectory']
             if goal.path_tolerance:
                 for tolerance in goal.path_tolerance:
                     if jnt == tolerance.name:
@@ -213,7 +219,7 @@ class JointTrajectoryActionServer(object):
             else:
                 self._path_thresh[jnt] = path_error
             # Goal error tolerance
-            goal_error = self._dyn[jnt + '_goal']
+            goal_error = dyn[jnt + '_goal']
             if goal.goal_tolerance:
                 for tolerance in goal.goal_tolerance:
                     if jnt == tolerance.name:
@@ -226,9 +232,9 @@ class JointTrajectoryActionServer(object):
 
             # PID gains if executing using the velocity (integral) controller
             if self._mode == 'velocity':
-                self._pid[jnt].set_kp(self._dyn[jnt + '_kp'])
-                self._pid[jnt].set_ki(self._dyn[jnt + '_ki'])
-                self._pid[jnt].set_kd(self._dyn[jnt + '_kd'])
+                self._pid[jnt].set_kp(dyn[jnt + '_kp'])
+                self._pid[jnt].set_ki(dyn[jnt + '_ki'])
+                self._pid[jnt].set_kd(dyn[jnt + '_kd'])
                 self._pid[jnt].initialize()
         return True
 
@@ -244,14 +250,15 @@ class JointTrajectoryActionServer(object):
         return zip(joint_names, error)
 
     def _update_feedback(self, cmd_point, jnt_names, cur_time, goal_handle):
-        self._fdbk.joint_names = jnt_names
-        self._fdbk.desired = cmd_point
-        self._fdbk.desired.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
-        self._fdbk.actual.positions = self._get_current_position(jnt_names)
-        self._fdbk.actual.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
-        self._fdbk.error.positions = list(map(operator.sub, self._fdbk.desired.positions, self._fdbk.actual.positions))
-        self._fdbk.error.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
-        goal_handle.publish_feedback(self._fdbk)
+        fdbk = FollowJointTrajectory.Feedback()
+        fdbk.joint_names = jnt_names
+        fdbk.desired = cmd_point
+        fdbk.desired.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        fdbk.actual.positions = self._get_current_position(jnt_names)
+        fdbk.actual.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        fdbk.error.positions = list(map(operator.sub, fdbk.desired.positions, fdbk.actual.positions))
+        fdbk.error.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        goal_handle.publish_feedback(fdbk)
 
     def _reorder_joints_ff_cmd(self, joint_names, point):
         joint_name_order = self._limb.joint_names()
@@ -297,7 +304,7 @@ class JointTrajectoryActionServer(object):
                 ff_pnt = self._reorder_joints_ff_cmd(joint_names, pnt)
                 self._pub_ff_cmd.publish(ff_pnt)
 
-    def _command_joints(self, joint_names, point, start_time, dimensions_dict, goal_handle):
+    def _command_joints(self, joint_names, point, start_time, dimensions_dict, goal_handle, result):
         if goal_handle.is_cancel_requested or not self.robot_is_enabled():
             self._node.get_logger().info('%s: Trajectory Preempted' % (self._action_name,))
             goal_handle.canceled()
@@ -317,7 +324,7 @@ class JointTrajectoryActionServer(object):
                         str(delta[1]),
                     )
                 )
-                self._result.error_code = self._result.PATH_TOLERANCE_VIOLATED
+                result.error_code = result.PATH_TOLERANCE_VIOLATED
                 goal_handle.abort()
                 self._command_stop(joint_names, self._limb.joint_angles(), start_time, dimensions_dict)
                 return False
@@ -448,16 +455,21 @@ class JointTrajectoryActionServer(object):
         return {'positions': position_flag, 'velocities': velocity_flag, 'accelerations': acceleration_flag}
 
     def _on_trajectory_action(self, goal_handle):
+        with self._goal_lock:
+            return self._execute_trajectory_action(goal_handle)
+
+    def _execute_trajectory_action(self, goal_handle):
+        result = FollowJointTrajectory.Result()
         goal = goal_handle.request
         joint_names = list(goal.trajectory.joint_names)
         trajectory_points = list(goal.trajectory.points)
-        if not self._get_trajectory_parameters(joint_names, goal, goal_handle):
-            return self._result
+        if not self._get_trajectory_parameters(joint_names, goal, goal_handle, result):
+            return result
         num_points = len(trajectory_points)
         if num_points == 0:
             self._node.get_logger().error('%s: Empty Trajectory' % (self._action_name,))
             goal_handle.abort()
-            return self._result
+            return result
         self._node.get_logger().info('%s: Executing requested joint trajectory' % (self._action_name,))
 
         dimensions_dict = self._determine_dimensions(trajectory_points)
@@ -494,7 +506,7 @@ class JointTrajectoryActionServer(object):
                 )
             )
             goal_handle.abort()
-            return self._result
+            return result
 
         hdr = goal.trajectory.header.stamp
         start_time = hdr.sec + hdr.nanosec * 1e-9
@@ -502,14 +514,14 @@ class JointTrajectoryActionServer(object):
             start_time = self._node.get_clock().now().nanoseconds * 1e-9
 
         while self._node.get_clock().now().nanoseconds * 1e-9 < start_time and rclpy.ok():
-            time.sleep(0.001)
+            baxter_dataflow.sleep_ros(self._node, 0.001, self._cb_group)
 
         _period = 1.0 / self._control_rate
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
         while now_from_start < pnt_times[-1] and rclpy.ok() and self.robot_is_enabled():
-            _iter_start = time.time()
-            now = self._node.get_clock().now().nanoseconds * 1e-9
+            _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
+            now = _iter_start
             now_from_start = now - start_time
             idx = bisect.bisect(pnt_times, now_from_start)
             # Calculate percentage of time passed in this interval
@@ -529,14 +541,14 @@ class JointTrajectoryActionServer(object):
                 point = self._get_bezier_point(b_matrix, idx, t, cmd_time, dimensions_dict)
 
             # Command Joint Position, Velocity, Acceleration
-            command_executed = self._command_joints(joint_names, point, start_time, dimensions_dict, goal_handle)
+            command_executed = self._command_joints(joint_names, point, start_time, dimensions_dict, goal_handle, result)
             self._update_feedback(deepcopy(point), joint_names, now_from_start, goal_handle)
             # Release the Mutex
             if not command_executed:
-                return self._result
-            _remaining = _period - (time.time() - _iter_start)
+                return result
+            _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
             if _remaining > 0.0:
-                time.sleep(_remaining)
+                baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
             now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
 
         last = trajectory_points[-1]
@@ -557,36 +569,36 @@ class JointTrajectoryActionServer(object):
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
         while now_from_start < (last_time + self._goal_time) and rclpy.ok() and self.robot_is_enabled():
-            _iter_start = time.time()
-            if not self._command_joints(joint_names, last, start_time, dimensions_dict, goal_handle):
-                return self._result
+            _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
+            if not self._command_joints(joint_names, last, start_time, dimensions_dict, goal_handle, result):
+                return result
             now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
             self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
-            _remaining = _period - (time.time() - _iter_start)
+            _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
             if _remaining > 0.0:
-                time.sleep(_remaining)
+                baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
         self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
 
-        result = check_goal_state()
-        if result is True:
+        check_res = check_goal_state()
+        if check_res is True:
             self._node.get_logger().info(
                 '%s: Joint Trajectory Action Succeeded for %s arm' % (self._action_name, self._name)
             )
-            self._result.error_code = self._result.SUCCESSFUL
+            result.error_code = result.SUCCESSFUL
             goal_handle.succeed()
-        elif result is False:
+        elif check_res is False:
             self._node.get_logger().error(
                 '%s: Exceeded Max Goal Velocity Threshold for %s arm' % (self._action_name, self._name)
             )
-            self._result.error_code = self._result.GOAL_TOLERANCE_VIOLATED
+            result.error_code = result.GOAL_TOLERANCE_VIOLATED
             goal_handle.abort()
         else:
             self._node.get_logger().error(
-                '%s: Exceeded Goal Threshold Error %s for %s arm' % (self._action_name, result, self._name)
+                '%s: Exceeded Goal Threshold Error %s for %s arm' % (self._action_name, check_res, self._name)
             )
-            self._result.error_code = self._result.GOAL_TOLERANCE_VIOLATED
+            result.error_code = result.GOAL_TOLERANCE_VIOLATED
             goal_handle.abort()
         self._command_stop(goal.trajectory.joint_names, end_angles, start_time, dimensions_dict)
-        return self._result
+        return result
