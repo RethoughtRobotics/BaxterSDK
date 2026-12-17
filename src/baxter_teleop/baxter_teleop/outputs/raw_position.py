@@ -30,6 +30,8 @@ import time
 
 import numpy as np
 
+from baxter_interface.speed_gate import SpeedGate
+
 from .setpoint import JointLimits, JointSetpointGenerator, Setpoint
 
 # Jerk limit = JERK_FACTOR x the acceleration limit, so full acceleration builds up in 0.1 s. A tuning
@@ -227,6 +229,7 @@ class JointCommandPublisher:
         )
         ns = f'/robot/limb/{arm}/'
         self.names = list(joint_names)
+        self._gate = SpeedGate.of(arm)  # shared with this arm's Limb: one speed limit for every sender
         self._command_pub = node.create_publisher(JointCommand, ns + 'joint_command', qos)
         self._id_pub = (
             node.create_publisher(JointTrajectoryPoint, ns + 'inverse_dynamics_command', qos)
@@ -237,10 +240,15 @@ class JointCommandPublisher:
         self._id_order = [self.names.index(name) for name in limb_joint_names]
 
     def __call__(self, setpoint: Setpoint) -> None:
+        position, clipped = self._gate.positions(self.names, setpoint.position)
+        velocity, acceleration = np.asarray(setpoint.velocity), np.asarray(setpoint.acceleration)
+        if clipped:  # the feedforward of the motion the arm is sent, not of the one asked for
+            limit = self._gate._limits(self.names)
+            velocity, acceleration = np.clip(velocity, -limit, limit), np.zeros_like(acceleration)
         self._command_pub.publish(
             self._JointCommand(
                 mode=self._JointCommand.RAW_POSITION_MODE,
-                command=[float(x) for x in setpoint.position],
+                command=[float(x) for x in position],
                 names=self.names,
             )
         )
@@ -248,9 +256,9 @@ class JointCommandPublisher:
             i = self._id_order
             self._id_pub.publish(
                 self._JointTrajectoryPoint(
-                    positions=[float(x) for x in setpoint.position[i]],
-                    velocities=[float(x) for x in setpoint.velocity[i]],
-                    accelerations=[float(x) for x in setpoint.acceleration[i]],
+                    positions=[float(x) for x in position[i]],
+                    velocities=[float(x) for x in velocity[i]],
+                    accelerations=[float(x) for x in acceleration[i]],
                 )
             )
 
@@ -272,6 +280,8 @@ class WhileHeld:
         self.free, self.held, self.is_held, self.measured = free, held, is_held, measured
         self.max_speed = None if max_speed is None else np.asarray(max_speed, dtype=float)
         self._was_held, self._hold = False, None
+        self._resolved = False  # unlatch() came before this let-go was seen here: no latch for it
+        self._lock = threading.Lock()  # __call__ runs on the stream's thread, unlatch() on the teleop's
         self._sent, self._sent_at = None, -np.inf
         self._clock = time.monotonic
 
@@ -291,13 +301,16 @@ class WhileHeld:
         return setpoint
 
     def __call__(self, setpoint: Setpoint) -> None:
-        held = self.is_held()
-        if held:
-            self._hold = None
-        elif self._was_held and self.measured is not None:
-            q = np.asarray(self.measured(), dtype=float)
-            self._hold = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
-        self._was_held = held
+        with self._lock:
+            held = self.is_held()
+            if held:
+                self._hold, self._resolved = None, False
+            elif self._was_held and self.measured is not None and not self._resolved:
+                q = np.asarray(self.measured(), dtype=float)
+                self._hold = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
+            elif self._was_held:
+                self._resolved = False
+            self._was_held = held
         if self._hold is not None and hasattr(self.held, 'release'):  # until unlatched: a lost message is resent
             self.held.release()
         if held:
@@ -307,7 +320,12 @@ class WhileHeld:
             self.free(self._limited(self._hold if self._hold is not None else setpoint))
 
     def unlatch(self):
-        self._hold = None
+        """The stream holds at the arm now: end the latch, or, if this let-go is not seen here yet, skip it."""
+        with self._lock:
+            if self._hold is not None:
+                self._hold = None
+            elif self._was_held:
+                self._resolved = True
 
 
 class TorqueTargetPublisher:

@@ -14,6 +14,7 @@ from rclpy.executors import TimeoutException
 
 import baxter_interface
 from baxter_external_devices.getch import getch
+from baxter_interface.speed_gate import JC_VELOCITY
 
 from .differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
 from .inputs.cuff import Cuff
@@ -23,7 +24,7 @@ from .inputs.stiffness import CuffStiffness
 from .inputs.vr import Nudge, VRController
 from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
-from .outputs.replay_stream import SPEED_RATIO, ReplayStream
+from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
 from .safety import CommandValidator, HeadKeepOut
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
@@ -165,7 +166,7 @@ class Teleop:
                     torque_send,
                     lambda: self._cuff is not None and self._cuff.held,
                     self._current_q,
-                    SPEED_RATIO * np.asarray(LIMITS.velocity),
+                    np.array([JC_VELOCITY[name.rsplit('_', 1)[-1]] for name in self.joint_names]),
                 )
                 self._while_held, self._release_hold = send, False
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
@@ -523,7 +524,7 @@ class Teleop:
             held = self._cuff.held
             if self.torque_when_held and cuff_was_held and not held:
                 # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
-                # plan fades in from there over FADE.
+                # plan starts from there.
                 target.reset()
                 self.raw_output.hold_at(self._current_q())
                 self._while_held.unlatch()

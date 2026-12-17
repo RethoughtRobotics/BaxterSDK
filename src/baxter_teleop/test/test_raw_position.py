@@ -300,6 +300,36 @@ def test_while_held_holds_the_arm_where_the_hand_let_go_until_unlatched():
     assert free[-1] is plan
 
 
+def test_an_unlatch_before_the_stream_sees_the_let_go_still_frees_the_stream():
+    """The teleop's loop can see the let-go and unlatch before the stream's next call does: rollout 6 held the
+    arm at the let-go for good that way. The stream already holds at the arm, so no latch is needed."""
+    free, state = [], {'held': True}
+    send = WhileHeld(free.append, lambda s: None, lambda: state['held'], lambda: np.full(7, 0.3))
+    send(Setpoint(np.zeros(7), np.zeros(7), np.zeros(7)))
+    state['held'] = False
+    send.unlatch()  # before the stream's next call
+    plan = Setpoint(np.full(7, 0.8), np.ones(7), np.zeros(7))
+    send(plan)
+    send(plan)
+    assert free[-1] is plan
+
+
+def test_a_resolved_let_go_does_not_skip_the_next_one():
+    free, state = [], {'held': True}
+    arm = np.full(7, 0.3)
+    send = WhileHeld(free.append, lambda s: None, lambda: state['held'], lambda: arm)
+    plan = Setpoint(np.full(7, 0.8), np.ones(7), np.zeros(7))
+    send(plan)
+    state['held'] = False
+    send.unlatch()
+    send(plan)
+    state['held'] = True
+    send(plan)
+    state['held'] = False
+    send(plan)
+    assert np.array_equal(free[-1].position, arm)
+
+
 def test_while_held_tells_the_torque_loop_to_let_go_at_once():
     released = []
     state = {'held': True}
@@ -318,7 +348,9 @@ def test_while_held_never_sends_a_jump_in_position_mode():
     send._clock = lambda: clock[0]
     send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))
     state['held'] = False
+    send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))  # the stream sees the let-go: latched
     send.unlatch()
+    free.clear()
     for k in range(1, 6):
         clock[0] = 0.01 * k
         send(Setpoint(np.full(7, 0.5), np.zeros(7), np.zeros(7)))  # the plan, far from the arm at 0

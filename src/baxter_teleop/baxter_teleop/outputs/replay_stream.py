@@ -9,9 +9,8 @@ plan is played as a demo is replayed.
 It has the raw output's interface for the teleop (stop, position, velocity, active, close), so the
 teleop's hold and cuff handling stop it as they stop the raw output. play() swaps in a new trajectory.
 
-RAW_POSITION_MODE goes around Baxter's own command smoothing, so a step in the trajectory would reach the
-joints as sent. Each setpoint therefore moves at most SPEED_RATIO times the joint velocity limits from
-the last one sent, and the velocity sent with it is that of the clamped step.
+RAW_POSITION_MODE goes around Baxter's own command smoothing; the speed limit is the arm's SpeedGate
+(baxter_interface.speed_gate), which `send` passes, not this stream's.
 
 `offset`, if set, is called each period with the period and the plan's joints and returns a joint offset
 and its rate, added to the setpoint (inputs/steer.py): the path that moves at 200 Hz while plans arrive at 25 Hz. It stays
@@ -28,7 +27,6 @@ from ..settings import LIMITS
 from .setpoint import Setpoint
 
 RATE = 200.0  # Hz, as replay.RATE
-SPEED_RATIO = 1.5  # of LIMITS.velocity
 
 
 class ReplayStream:
@@ -94,11 +92,6 @@ class ReplayStream:
             if self.offset is not None:
                 added, rate = self.offset(self.period, q)
                 q, qd = np.clip(q + added, LIMITS.position_low, LIMITS.position_high), qd + rate
-            if self._last is not None:
-                largest = SPEED_RATIO * np.asarray(LIMITS.velocity) * self.period
-                step = np.clip(q - self._last.position, -largest, largest)
-                if not np.array_equal(step, q - self._last.position):
-                    q, qd, qdd = self._last.position + step, step / self.period, np.zeros_like(qdd)
             if self.guard is not None and self._last is not None and not self.guard.allows(self._last.position, q):
                 q, qd, qdd = self._last.position, np.zeros_like(qd), np.zeros_like(qdd)
             self._last = Setpoint(q, qd, qdd)

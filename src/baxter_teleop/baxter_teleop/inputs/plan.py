@@ -43,9 +43,6 @@ MIN_SPAN = 0.1  # s: a plan must cover this much to be played
 HISTORY = 0.4  # s of knots already played kept in the curve
 LAM = 1e-4  # smoothing spline penalty: within ~0.65 deg of the plan's joints on a recorded demo
 BLEND = 0.2  # s for a new curve to reach its plan from the setpoint playing; plans arrive every 0.04 s
-# s for the arm, let go by the hand, to reach the plan. The plan ran on while the hand held the arm, and the first
-# plan made from the arm takes up to a second to arrive; every plan arriving meanwhile keeps the fade's time left.
-FADE = 2.0
 MAX_IK_ERROR = 0.06  # m: reachable plans solve to well under a millimetre, a clipped one to tens of mm or more
 MIN_KNOTS = 5  # followable knots needed to move at all, the fewest the smoothing spline can fit
 REPORT_KNOTS = 8  # a plan cut below this is logged: the next plan replaces any further knots before they play
@@ -112,7 +109,6 @@ class PlanTarget:
         self._played = None  # (path it was built from, (trajectory, t0))
         self._history = []  # (t, q): the knot due at each plan's start, as played
         self.limited = False  # the newest plan could not be followed to its end
-        self._let_go = False  # reset by a cuff: the next plan fades in over FADE
         node.create_subscription(Path, topic, self._on_path, 10)
 
     def _on_path(self, msg):
@@ -156,14 +152,11 @@ class PlanTarget:
                 played = (Trajectory(t - t[0], q), t[0])
             if q_playing is not None and self._played is not None:  # continue from the setpoint playing
                 old, old_t0 = self._played[1]
-                left = old.t + old.span - (now - old_t0) if isinstance(old, Continued) else 0.0
-                played = (Continued(played[0], now - played[1], *old(now - old_t0), max(BLEND, left)), played[1])
+                played = (Continued(played[0], now - played[1], *old(now - old_t0)), played[1])
             else:  # nothing playing (the first plan, or after a hold or a cuff release): leave the arm from rest
                 rest = np.zeros_like(q_measured, dtype=float)
-                span = FADE if self._let_go else BLEND
                 start = q_measured if q_playing is None else q_playing  # the hold playing, if any
-                played = (Continued(played[0], now - played[1], start, rest, rest, span), played[1])
-                self._let_go = False
+                played = (Continued(played[0], now - played[1], start, rest, rest), played[1])
             self._played = (path, played)
             self._history = [*past, (t[0], q[0])]
         t, positions, rotations = path
@@ -174,4 +167,4 @@ class PlanTarget:
     def reset(self):
         """Drop the plan (a cuff squeeze, home): the next one is built from where the arm is."""
         self._path, self._played, self._history = None, None, []
-        self.limited, self._let_go = False, True
+        self.limited = False

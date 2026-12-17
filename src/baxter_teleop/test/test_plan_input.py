@@ -8,7 +8,8 @@ from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
 from scipy.spatial.transform import Rotation
 
-from baxter_teleop.inputs.plan import FADE, MAX_IK_ERROR, PlanTarget, followable
+from baxter_interface.speed_gate import JC_VELOCITY, SpeedGate
+from baxter_teleop.inputs.plan import BLEND, MAX_IK_ERROR, PlanTarget, followable
 from baxter_teleop.kinematics import ArmKinematics
 from baxter_teleop.outputs.replay_stream import ReplayStream
 from baxter_teleop.replay import Trajectory
@@ -122,7 +123,6 @@ def plan_msg_from(kinematics, t, origin):
 def test_a_disagreeing_plan_continues_from_the_setpoint_playing():
     """A new plan 2 cm off the old: at the switch the setpoint is the old curve's (no step), and it
     reaches the new plan's curve within BLEND."""
-    from baxter_teleop.inputs.plan import BLEND
 
     clock = [10.0]
     node, subs = fake_node(clock)
@@ -198,16 +198,22 @@ def test_followable_stops_at_the_first_unreached_knot():
     assert followable(np.array([0.5 * MAX_IK_ERROR] * 5)) == 5
 
 
-def test_the_stream_never_steps_a_joint_faster_than_its_limit():
-    sent, clock = [], [0.0]
-    stream = ReplayStream(sent.append, lambda: clock[0])
+def test_a_jump_in_the_stream_reaches_baxter_at_the_speed_gate_limit():
+    """The stream sends what its trajectory says; the arm's SpeedGate, which every sender passes, limits it."""
+    clock = [0.0]
+    gate = SpeedGate(lambda: clock[0])
+    names = [f'left_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')]
+    gate.measured = lambda: dict(zip(names, HOME))
+    sent = []
+    stream = ReplayStream(lambda s: sent.append(gate.positions(names, s.position)[0]), lambda: clock[0])
     stream.play(lambda t: (HOME + (0.72 if t >= 0.01 else 0.0), np.zeros(7), np.zeros(7)), 0.0)
     stream.tick()
     for k in range(1, 5):
         clock[0] = k * 0.005
         stream.tick()
-    steps = np.abs(np.diff([s.position for s in sent], axis=0))
-    assert np.all(steps <= 1.5 * np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]) * 0.005 + 1e-9)
+    steps = np.abs(np.diff(sent, axis=0))
+    limit = np.array([JC_VELOCITY[n.split('_')[1]] for n in names])
+    assert np.all(steps <= limit * 0.005 + 1e-9)
     assert steps.max() > 0
 
 
@@ -228,21 +234,6 @@ def test_a_plan_started_with_nothing_playing_leaves_the_arm_from_rest():
     np.testing.assert_allclose(qd, 0.0, atol=1e-9)
     off = [
         np.linalg.norm(trajectory(clock[0] - t0 + s)[0] - target._played[1][0].curve(clock[0] - t0 + s)[0])
-        for s in (0.0, 0.5, 1.0, FADE)
+        for s in (0.0, BLEND / 2, BLEND)
     ]
-    assert off[1] > 0.01 and off[2] > 0 and off[3] < 1e-9  # off the plan for FADE, not BLEND
-
-
-def test_plans_arriving_during_the_release_fade_keep_its_time_left():
-    clock = [10.0]
-    node, subs = fake_node(clock)
-    kinematics = ArmKinematics('left')
-    target = PlanTarget(node, '/policy/left/path', kinematics)
-    target.reset()  # the cuff let go
-    subs['/policy/left/path'](plan_msg(kinematics, 10.0 + 0.04 * np.arange(31)))
-    trajectory, t0 = target.plan(HOME + 0.01, None)
-    clock[0] = 10.32  # the next plan arrives, the fade 0.32 s along
-    subs['/policy/left/path'](plan_msg(kinematics, 10.32 + 0.04 * np.arange(31)))
-    playing = trajectory(clock[0] - t0)[0]
-    trajectory, t0 = target.plan(playing, playing)
-    assert trajectory.span == pytest.approx(FADE - 0.32)
+    assert off[1] > 0 and off[2] < 1e-9  # on the plan after BLEND
