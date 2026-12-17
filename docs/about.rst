@@ -1,6 +1,6 @@
 About
 ============
-This is an open source ROS 2 port of the Baxter robot SDK originally developed by Rethink Robotics. It is intended to provide a community-maintained, open source implementation of the Baxter SDK for ROS 2 users. The project is hosted on GitHub at https://github.com/Rethink-ROS2
+This is an open source ROS 2 port of the Baxter robot SDK originally developed by Rethink Robotics. It is intended to provide a community-maintained, open source implementation of the Baxter SDK for ROS 2 users. The project is hosted on GitHub at https://github.com/RethoughtRobotics
 
 Notice
 -----
