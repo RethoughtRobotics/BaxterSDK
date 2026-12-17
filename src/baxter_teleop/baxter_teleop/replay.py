@@ -47,8 +47,6 @@ from scipy.signal import savgol_filter
 
 import baxter_interface
 
-from .iterative_learning import IterativeLearning
-from .joint_error_model import JointErrorModel
 from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher
 from .outputs.setpoint import Setpoint
@@ -212,11 +210,9 @@ class Replayer:
         lead=0.0,
         drive_gripper=True,
         until=None,
-        joint_lag=None,
         commanded=None,
     ):
         self.node, self.arms, self.omega, self.speed, self.lead = node, arms, float(omega), float(speed), float(lead)
-        self.joint_lag = joint_lag or {}  # {arm: (7,) s}: pose mode commands each joint this far ahead
         self.executor = rclpy.get_global_executor()
         self.executor.add_node(node)
         self.limbs = {arm: baxter_interface.Limb(arm, node=node) for arm in arms}
@@ -318,9 +314,6 @@ class Replayer:
                     q_d, qd_d, qdd_d = self.trajectories[arm](t + self.lead)
                     if mode == 'pose':
                         qd_d, qdd_d = qd_d * self.speed, qdd_d * self.speed**2
-                        lag = self.joint_lag.get(arm)
-                        if lag is not None:  # ahead by the joint's lag, and the velocity of that
-                            q_d, qd_d = q_d + lag * qd_d, qd_d + lag * qdd_d
                         self.raw[arm](Setpoint(q_d, qd_d, qdd_d))
                     else:
                         self._command_force(arm, q_d, qd_d * self.speed, qdd_d * self.speed**2)
@@ -360,14 +353,7 @@ def main(argv=None):
     parser.add_argument('--until', type=float, default=None, help="replay only the demo's first SECONDS")
     parser.add_argument('--out', default=None, help='write the comparison with the demo into this folder')
     parser.add_argument('--runs', type=int, default=1, help='play the same command this many times (default: 1)')
-    parser.add_argument('--ilc', type=int, default=0, help='learning iterations after the first run (default: 0)')
-    parser.add_argument('--ilc-gain', type=float, default=0.8, help='learning gain (default: 0.8)')
-    parser.add_argument('--ilc-cutoff', type=float, default=3.0, help='learning low-pass cutoff, Hz (default: 3)')
-    parser.add_argument('--offsets', default=None, help='learned_<mode>.npz: replay the demo plus these offsets')
     parser.add_argument('--tcp', action='store_true', help="play joints rebuilt from the demo's TCP path (pose mode)")
-    parser.add_argument(
-        '--joint-error-model', default=None, help="pose mode, one arm: command each joint ahead by this model's lag"
-    )
     parser.add_argument('--bag', action='store_true', help='record a bag of all topics during the replay')
     args, ros_args = parser.parse_known_args(sys.argv[1:] if argv is None else argv)
 
@@ -384,12 +370,6 @@ def main(argv=None):
     )
 
     commanded = {arm: joints_from_tcp(args.episode, arm, demo[arm]['q']) for arm in arms} if args.tcp else None
-    joint_lag = None
-    if args.joint_error_model:
-        if len(arms) != 1:
-            parser.error('--joint-error-model is fitted for one arm: give --arms left or --arms right')
-        joint_lag = {arms[0]: JointErrorModel.load(args.joint_error_model).lag()}
-        print(f'Joint lags (ms): {np.round(joint_lag[arms[0]] * 1e3).astype(int).tolist()}')
 
     rclpy.init(args=[sys.argv[0], *ros_args])
     node = rclpy.create_node('demo_replay')
@@ -406,7 +386,6 @@ def main(argv=None):
             args.lead,
             not args.no_gripper,
             args.until,
-            joint_lag,
             commanded,
         )
         if args.bag:
@@ -418,36 +397,14 @@ def main(argv=None):
             )
             time.sleep(1.0)
             print(f'Recording bag to {bag_dir}')
-        start = dict(np.load(args.offsets)) if args.offsets else {}
         for mode in modes:
-            offsets = {arm: start[arm] for arm in arms if arm in start}
-            replayer.set_offsets(offsets)
-            count = args.ilc + 1 if args.ilc else args.runs
-            learners = None
-            for k in range(count):
-                label = f'{mode} ilc{k}' if args.ilc else (mode if count == 1 else f'{mode} #{k + 1}')
+            replayer.set_offsets({})
+            for k in range(args.runs):
+                label = mode if args.runs == 1 else f'{mode} #{k + 1}'
                 print(
                     f'== {label}: moving to the demo start pose, then {replayer.duration / args.speed:.1f} s of replay'
                 )
-                runs[label] = run = replayer.run(mode)
-                if not args.ilc or k == args.ilc:
-                    continue
-                if learners is None:  # align corrections by the lag the first run showed
-                    from .diagnostics.replay_comparison import compare
-
-                    learners = {}
-                    for arm in arms:
-                        lag = compare(demo[arm], run[arm], args.speed, replayer.kinematics[arm])[0]['lag_ms'] / 1000.0
-                        learners[arm] = IterativeLearning(
-                            replayer.grid[arm], args.ilc_gain, args.ilc_cutoff, max(lag, 0.0)
-                        )
-                for arm in arms:
-                    error = learners[arm].error(replayer.demo_on_grid[arm], run[arm]['t'] * args.speed, run[arm]['q'])
-                    offsets[arm] = learners[arm].update(offsets.get(arm, 0.0), error)
-                replayer.set_offsets(offsets)
-            if args.ilc and args.out:
-                Path(args.out).mkdir(parents=True, exist_ok=True)
-                np.savez(Path(args.out) / f'learned_{mode}.npz', **offsets)
+                runs[label] = replayer.run(mode)
     finally:
         if bag_proc is not None:
             bag_proc.send_signal(signal.SIGINT)
