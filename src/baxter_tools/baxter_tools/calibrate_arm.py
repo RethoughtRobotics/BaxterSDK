@@ -30,19 +30,17 @@
 import argparse
 import sys
 
-import rclpy
-from baxter_maintenance_msgs.msg import (
-    CalibrateArmEnable,
-)
-from rclpy.node import Node
-
 import baxter_interface
+from baxter_maintenance_msgs.msg import CalibrateArmEnable
+import rclpy
+from rclpy.node import Node
 
 
 class CalibrateArm(baxter_interface.RobustController):
+
     def __init__(self, node: Node, limb):
         """
-        Wrapper to run the CalibrateArm RobustController.
+        Wrap the CalibrateArm RobustController.
 
         @param limb: Limb to run CalibrateArm on [left/right]
         """
@@ -58,12 +56,12 @@ class CalibrateArm(baxter_interface.RobustController):
 
 
 def gripper_removed(node, side):
-    """
-    Verify grippers are removed for calibration/tare.
-    """
+    """Verify grippers are removed for calibration/tare."""
     gripper = baxter_interface.Gripper(side, node=node)
     if gripper.type() != 'custom':
-        node.get_logger().error('Cannot calibrate with grippers attached. Remove grippers before calibration!')
+        node.get_logger().error(
+            'Cannot calibrate with grippers attached. Remove grippers before calibration!'
+        )
         return False
     return True
 
@@ -71,18 +69,25 @@ def gripper_removed(node, side):
 def main():
     parser = argparse.ArgumentParser()
     required = parser.add_argument_group('required arguments')
-    required.add_argument('-l', '--limb', required=True, choices=['left', 'right'], help='Calibrate the specified arm')
+    required.add_argument(
+        '-l',
+        '--limb',
+        required=True,
+        choices=['left', 'right'],
+        help='Calibrate the specified arm',
+    )
     args = parser.parse_args()
     arm = args.limb
 
-    print('Initializing node...')
     rclpy.init()
     node = Node(f'rsdk_calibrate_arm_{arm}')
 
     try:
-        print('Preparing to calibrate...')
-        gripper_warn = '\nIMPORTANT: Make sure to remove grippers and other attachments before running calibrate.\n'
-        print(gripper_warn)
+        node.get_logger().info('Preparing to calibrate...')
+        node.get_logger().warn(
+            'IMPORTANT: Make sure to remove grippers and other attachments '
+            'before running calibrate.'
+        )
         if not gripper_removed(node, arm):
             return 1
 

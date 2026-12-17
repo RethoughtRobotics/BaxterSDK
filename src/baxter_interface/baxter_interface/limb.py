@@ -29,27 +29,22 @@ import collections
 from copy import deepcopy
 import threading
 
-import baxter_dataflow
 from baxter_core_msgs.msg import (
     EndpointState,
     JointCommand,
 )
+import baxter_dataflow
+from baxter_interface import settings
+from baxter_interface.speed_gate import SpeedGate
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
-from std_msgs.msg import (
-    Float64,
-)
-
-from baxter_interface import settings
-from baxter_interface.speed_gate import SpeedGate
+from std_msgs.msg import Float64
 
 
 class Limb(object):
-    """
-    Interface class for a limb on the Baxter robot.
-    """
+    """Interface class for a limb on the Baxter robot."""
 
     # Containers
     Point = collections.namedtuple('Point', ['x', 'y', 'z'])
@@ -57,7 +52,7 @@ class Limb(object):
 
     def __init__(self, limb, node: Node):
         """
-        Constructor.
+        Initialize a Limb controller interface.
 
         @type limb: str
         @param limb: limb to interface
@@ -66,16 +61,32 @@ class Limb(object):
         self.name = limb
         self._state_lock = threading.Lock()
         self._cmd_lock = threading.Lock()
-        self._joint_angle = dict()
-        self._joint_velocity = dict()
-        self._joint_effort = dict()
-        self._cartesian_pose = dict()
-        self._cartesian_velocity = dict()
-        self._cartesian_effort = dict()
+        self._joint_angle: dict[str, float] = {}
+        self._joint_velocity: dict[str, float] = {}
+        self._joint_effort: dict[str, float] = {}
+        self._cartesian_pose: dict[str, object] = {}
+        self._cartesian_velocity: dict[str, object] = {}
+        self._cartesian_effort: dict[str, object] = {}
 
         self._joint_names = {
-            'left': ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2'],
-            'right': ['right_s0', 'right_s1', 'right_e0', 'right_e1', 'right_w0', 'right_w1', 'right_w2'],
+            'left': [
+                'left_s0',
+                'left_s1',
+                'left_e0',
+                'left_e1',
+                'left_w0',
+                'left_w1',
+                'left_w2',
+            ],
+            'right': [
+                'right_s0',
+                'right_s1',
+                'right_e0',
+                'right_e1',
+                'right_w0',
+                'right_w1',
+                'right_w2',
+            ],
         }
 
         latch_qos = QoSProfile(
@@ -108,14 +119,20 @@ class Limb(object):
         ns = '/robot/limb/' + limb + '/'
 
         self._command_msg = JointCommand()
-        self._gate = SpeedGate.of(limb)  # every position and velocity command passes it
+        self._gate = SpeedGate.of(limb)  # every position/velocity command passes it
         self._gate.measured = self.joint_angles
 
-        self._pub_speed_ratio = node.create_publisher(Float64, ns + 'set_speed_ratio', latch_qos)
+        self._pub_speed_ratio = node.create_publisher(
+            Float64, ns + 'set_speed_ratio', latch_qos
+        )
 
-        self._pub_joint_cmd = node.create_publisher(JointCommand, ns + 'joint_command', cmd_qos)
+        self._pub_joint_cmd = node.create_publisher(
+            JointCommand, ns + 'joint_command', cmd_qos
+        )
 
-        self._pub_joint_cmd_timeout = node.create_publisher(Float64, ns + 'joint_command_timeout', latch_qos)
+        self._pub_joint_cmd_timeout = node.create_publisher(
+            Float64, ns + 'joint_command_timeout', latch_qos
+        )
 
         self._cartesian_state_sub = node.create_subscription(
             EndpointState,
@@ -127,19 +144,27 @@ class Limb(object):
 
         joint_state_topic = '/robot/joint_states'
         self._joint_state_sub = node.create_subscription(
-            JointState, joint_state_topic, self._on_joint_states, joint_qos, callback_group=self._state_cb_group
+            JointState,
+            joint_state_topic,
+            self._on_joint_states,
+            joint_qos,
+            callback_group=self._state_cb_group,
         )
 
         err_msg = ('%s limb init failed to get current joint_states from %s') % (
             self.name.capitalize(),
             joint_state_topic,
         )
-        baxter_dataflow.wait_for(node, lambda: len(self.joint_angles()) > 0, timeout_msg=err_msg)
+        baxter_dataflow.wait_for(
+            node, lambda: len(self.joint_angles()) > 0, timeout_msg=err_msg
+        )
         err_msg = ('%s limb init failed to get current endpoint_state from %s') % (
             self.name.capitalize(),
             ns + 'endpoint_state',
         )
-        baxter_dataflow.wait_for(node, lambda: len(self.endpoint_pose()) > 0, timeout_msg=err_msg)
+        baxter_dataflow.wait_for(
+            node, lambda: len(self.endpoint_pose()) > 0, timeout_msg=err_msg
+        )
 
     def _on_joint_states(self, msg):
         with self._state_lock:
@@ -325,7 +350,7 @@ class Limb(object):
 
     def set_command_timeout(self, timeout):
         """
-        Set the timeout in seconds for the joint controller
+        Set the timeout in seconds for the joint controller.
 
         @type timeout: float
         @param timeout: timeout in seconds
@@ -427,7 +452,7 @@ class Limb(object):
 
     def move_to_neutral(self, timeout=15.0):
         """
-        Command the joints to the center of their joint ranges
+        Command the joints to the center of their joint ranges.
 
         Neutral is defined as::
           ['*_s0', '*_s1', '*_e0', '*_e1', '*_w0', '*_w1', '*_w2']
@@ -439,9 +464,11 @@ class Limb(object):
         angles = dict(zip(self.joint_names(), [0.0, -0.55, 0.0, 0.75, 0.0, 1.26, 0.0]))
         return self.move_to_joint_positions(angles, timeout)
 
-    def move_to_joint_positions(self, positions, timeout=15.0, threshold=settings.JOINT_ANGLE_TOLERANCE, test=None):
+    def move_to_joint_positions(
+        self, positions, timeout=15.0, threshold=settings.JOINT_ANGLE_TOLERANCE, test=None
+    ):
         """
-        (Blocking) Commands the limb to the provided positions.
+        Command the limb to the provided positions (blocking).
 
         Waits until the reported joint state matches that specified.
 
@@ -455,7 +482,7 @@ class Limb(object):
         @param threshold: position threshold in radians across each joint when
         move is considered successful [0.008726646]
         @param test: optional function returning True if motion must be aborted
-        @return: True if the positions were reached (or test() aborted), False on timeout
+        @return: True if positions reached (or test aborted), False on timeout
         """
         cmd = self.joint_angles()
 
@@ -475,9 +502,13 @@ class Limb(object):
         self.set_joint_positions(filtered_cmd())
         return baxter_dataflow.wait_for(
             self._node,
-            test=lambda: callable(test) and test() or (all(diff() < threshold for diff in diffs)),
+            test=lambda: (
+                callable(test) and test() or (all(diff() < threshold for diff in diffs))
+            ),
             timeout=timeout,
-            timeout_msg=('%s limb failed to reach commanded joint positions' % (self.name.capitalize(),)),
+            timeout_msg=(
+                '%s limb failed to reach commanded joint positions' % (self.name.capitalize(),)
+            ),
             rate=100,
             raise_on_error=False,
             body=lambda: self.set_joint_positions(filtered_cmd()),

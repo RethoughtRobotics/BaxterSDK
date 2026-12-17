@@ -94,7 +94,8 @@ def main():
         if not args.output.exists():
             raise SystemExit(f'No corrections at {args.output}; run without --preview first')
         with open(args.output) as f:
-            data = yaml.safe_load(f)
+            data = yaml.safe_load(f) or {}
+        data = data.get('cameras', {}).get('ros__parameters', data)
         print('Grabbing frames...')
         frames = grab_frames(n=1)
         for cam in CAMERAS:
@@ -137,7 +138,7 @@ def main():
         'description': 'Fixed camera corrections for dataset annotation.',
     }
     with open(args.output, 'w') as f:
-        yaml.dump(out, f, default_flow_style=False, sort_keys=False)
+        yaml.dump({'cameras': {'ros__parameters': out}}, f, default_flow_style=False, sort_keys=False)
     print(f'Saved {args.output}')
 
 

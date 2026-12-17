@@ -30,18 +30,16 @@
 import argparse
 import sys
 
+from baxter_core_msgs.srv import ListCameras
+from baxter_interface.camera import CameraController
 import rclpy
-import std_srvs.srv
-from baxter_core_msgs.srv import (
-    ListCameras,
-)
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
-
-from baxter_interface.camera import CameraController
+import std_srvs.srv
 
 
 class Camera(object):
+
     def __init__(self, node: Node, name: str = 'camera_control'):
         self._node = node
         self._name = name
@@ -50,10 +48,14 @@ class Camera(object):
         self.reset_cb_group = MutuallyExclusiveCallbackGroup()
 
     def list_cameras(self, *_args, **_kwds):
-        ls = self._node.create_client(ListCameras, 'cameras/list', callback_group=self.list_cameras_cb_group)
+        ls = self._node.create_client(
+            ListCameras, 'cameras/list', callback_group=self.list_cameras_cb_group
+        )
 
         while not ls.wait_for_service(timeout_sec=10):
-            self._node.get_logger().warn('CameraController: Waiting for service /cameras/list to become available...')
+            self._node.get_logger().warn(
+                'CameraController: Waiting for service /cameras/list to become available...'
+            )
             rclpy.spin_once(self._node, timeout_sec=0.1)
 
         future = ls.call_async(ListCameras.Request())
@@ -73,9 +75,13 @@ class Camera(object):
             print('No cameras found')
 
     def reset_cameras(self, *_args, **_kwds):
-        reset_srv = self._node.create_client(std_srvs.srv.Empty, 'cameras/reset', callback_group=self.reset_cb_group)
+        reset_srv = self._node.create_client(
+            std_srvs.srv.Empty, 'cameras/reset', callback_group=self.reset_cb_group
+        )
         while not reset_srv.wait_for_service(timeout_sec=10):
-            self._node.get_logger().warn('CameraController: Waiting for service /cameras/reset to become available...')
+            self._node.get_logger().warn(
+                'CameraController: Waiting for service /cameras/reset to become available...'
+            )
         future = reset_srv.call_async(std_srvs.srv.Empty.Request())
         rclpy.spin_until_future_complete(self._node, future)
 
@@ -90,7 +96,7 @@ class Camera(object):
             self.list_cameras()
 
     def open_camera(self, camera, res, fps=None, exposure=None, gain=None, white_balance=None):
-        """Open (or re-open) a camera; settings left as None keep the camera's automatic control."""
+        """Open or re-open a camera; settings left as None keep automatic control."""
         cam = CameraController(self._node, camera)
         cam.resolution = res
         if fps is not None:
@@ -100,7 +106,11 @@ class Camera(object):
         if gain is not None:
             cam.gain = gain
         if white_balance is not None:
-            cam.white_balance_red, cam.white_balance_green, cam.white_balance_blue = white_balance
+            (
+                cam.white_balance_red,
+                cam.white_balance_green,
+                cam.white_balance_blue,
+            ) = white_balance
         cam.open()
 
     def close_camera(self, camera, *_args, **_kwds):
@@ -109,7 +119,7 @@ class Camera(object):
 
 
 def control(value):
-    """A camera control value: an int, or 'auto' for the camera's automatic control."""
+    """Parse camera control value as int or 'auto'."""
     return CameraController.CONTROL_AUTO if value == 'auto' else int(value)
 
 
@@ -122,18 +132,31 @@ def main():
     action_grp = parser.add_mutually_exclusive_group(required=True)
     action_grp.add_argument('-o', '--open', metavar='CAMERA', help='Open specified camera')
     parser.add_argument(
-        '-r', '--resolution', metavar='[X]x[Y]', default='1280x800', help='Set camera resolution (default: 1280x800)'
+        '-r',
+        '--resolution',
+        metavar='[X]x[Y]',
+        default='1280x800',
+        help='Set camera resolution (default: 1280x800)',
     )
-    # Applied with --open. Each re-opens the camera, so pass the resolution and fps it should keep.
+    # Applied with --open. Each re-opens the camera, so pass resolution and fps it should keep.
     parser.add_argument('--fps', type=float, help='Frame rate (default: 20)')
     parser.add_argument('--exposure', type=control, help='Exposure 0-100, or auto (default)')
     parser.add_argument('--gain', type=control, help='Gain 0-79, or auto (default)')
     parser.add_argument(
-        '--white-balance', type=control, nargs=3, metavar=('R', 'G', 'B'), help='White balance 0-4095 each, or auto'
+        '--white-balance',
+        type=control,
+        nargs=3,
+        metavar=('R', 'G', 'B'),
+        help='White balance 0-4095 each, or auto',
     )
     action_grp.add_argument('-c', '--close', metavar='CAMERA', help='Close specified camera')
     action_grp.add_argument('-l', '--list', action='store_true', help='List available cameras')
-    action_grp.add_argument('-e', '--enumerate', action='store_true', help='Clear and re-enumerate connected devices')
+    action_grp.add_argument(
+        '-e',
+        '--enumerate',
+        action='store_true',
+        help='Clear and re-enumerate connected devices',
+    )
     args = parser.parse_args()
 
     cam_name = None

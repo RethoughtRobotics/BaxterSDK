@@ -1,5 +1,5 @@
-import rclpy
 from joint_trajectory_action.joint_trajectory_action import JointTrajectoryActionServer
+import rclpy
 from rclpy.executors import MultiThreadedExecutor
 
 

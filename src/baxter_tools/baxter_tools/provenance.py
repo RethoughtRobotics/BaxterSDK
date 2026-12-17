@@ -1,7 +1,8 @@
-"""Record what was running when a recording started, so a replay can reproduce it exactly.
+"""
+Record what was running when a recording started, so a replay can reproduce it exactly.
 
-  python3 -m baxter_tools.provenance write BAG_DIR   BAG_DIR/provenance.yaml (+ provenance/<repo>.patch)
-  python3 -m baxter_tools.provenance custom-data     key=value pairs for ros2 bag record --custom-data
+  python3 -m baxter_tools.provenance write BAG_DIR
+  python3 -m baxter_tools.provenance custom-data
 
 Used by BaxterSDK's recorders (scripts/record_teleop.sh, scripts/baxter_data) and RethoughtAI's
 episode recorder.
@@ -16,17 +17,17 @@ bag's own metadata.yaml (rosbag2_bagfile_information/custom_data), which every b
 
 import datetime
 import os
+from pathlib import Path
 import platform
 import socket
 import subprocess
 import sys
-from pathlib import Path
 
 import yaml
 
 
 def workspace():
-    """The BaxterSDK checkout: BAXTER_SDK, else found from this file (source tree or install space)."""
+    """Return the BaxterSDK checkout from BAXTER_SDK or this file's ancestors."""
     if os.environ.get('BAXTER_SDK'):
         return Path(os.environ['BAXTER_SDK'])
     for parent in Path(__file__).resolve().parents:
@@ -45,7 +46,7 @@ REPOS = {  # the stack's repositories, side by side as in the README
 
 
 def run(*command, cwd=None, ok=(0,)):
-    """stdout of a command, '' if it fails (exit status not in ok)."""
+    """Return stdout of a command, or '' if it fails."""
     try:
         out = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
@@ -54,7 +55,7 @@ def run(*command, cwd=None, ok=(0,)):
 
 
 def ancestors():
-    """This process and the ones that started it (the recorder, the shells): not stack processes."""
+    """Return PIDs of this process and its ancestors."""
     pids, pid = set(), os.getpid()
     while pid > 1:
         pids.add(str(pid))
@@ -68,7 +69,7 @@ def ancestors():
 def repo(path):
     if not (path / '.git').exists():
         return None
-    status = run('git', 'status', '--porcelain', cwd=path)  # untracked files count: they may be what ran
+    status = run('git', 'status', '--porcelain', cwd=path)  # untracked files also affect runs
     return {
         'path': str(path),
         'commit': run('git', 'rev-parse', 'HEAD', cwd=path),
@@ -79,30 +80,39 @@ def repo(path):
 
 
 def stack_processes():
-    """Command lines of this stack's processes (BaxterSDK scripts/env.sh STACK_PROCESSES), not this one's."""
+    """Return command lines of this stack's processes, excluding ancestors."""
     pattern = os.environ.get('STACK_PROCESSES')
     if not pattern:
         return []
     mine = ancestors()
     lines = run('pgrep', '-af', '--', pattern).splitlines()
-    return sorted(line.split(' ', 1)[1] for line in lines if ' ' in line and line.split(' ', 1)[0] not in mine)
+    return sorted(
+        line.split(' ', 1)[1]
+        for line in lines
+        if ' ' in line and line.split(' ', 1)[0] not in mine
+    )
 
 
 def containers():
-    """Running robot bridge and VR containers: name, image and image id."""
+    """Return running robot bridge and VR containers: name, image and image id."""
     rows = run('docker', 'ps', '--format', '{{.Names}}\t{{.Image}}\t{{.ID}}').splitlines()
     found = {}
     for row in rows:
         name, image, cid = (row.split('\t') + ['', '', ''])[:3]
         if 'baxter-zenoh' in image or 'libsurvive' in image or 'libsurvive' in name:
-            found[name] = {'image': image, 'image_id': run('docker', 'inspect', '-f', '{{.Image}}', cid)}
+            found[name] = {
+                'image': image,
+                'image_id': run('docker', 'inspect', '-f', '{{.Image}}', cid),
+            }
     return found
 
 
 def teleop_settings():
-    """The teleop.yaml the teleop reads (the installed copy), verbatim."""
-    for candidate in (WS / 'install/baxter_teleop/share/baxter_teleop/config/teleop.yaml',
-                      WS / 'src/baxter_teleop/config/teleop.yaml'):  # fmt: skip
+    """Return the installed teleop.yaml content verbatim."""
+    for candidate in (
+        WS / 'install/baxter_teleop/share/baxter_teleop/config/teleop.yaml',
+        WS / 'src/baxter_teleop/config/teleop.yaml',
+    ):
         if candidate.exists():
             return {'path': str(candidate), 'text': candidate.read_text()}
     return None
@@ -119,7 +129,9 @@ def collect():
             'domain_id': int(os.environ.get('ROS_DOMAIN_ID') or 0),
             'rmw': os.environ.get('RMW_IMPLEMENTATION', ''),
         },
-        'repos': {name: info for name, path in REPOS.items() if (info := repo(path)) is not None},
+        'repos': {
+            name: info for name, path in REPOS.items() if (info := repo(path)) is not None
+        },
         'processes': stack_processes(),
         'containers': containers(),
         'teleop_settings': teleop_settings(),
@@ -130,11 +142,16 @@ def write(bag_dir):
     bag_dir = Path(bag_dir)
     info = collect()
     for name, r in info['repos'].items():
-        if r['dirty']:  # the uncommitted changes and new files that ran: git apply on the commit reproduces them
+        if r['dirty']:  # save uncommitted changes + new files so git apply reproduces the run
             patch = bag_dir / 'provenance' / f'{name}.patch'
             patch.parent.mkdir(exist_ok=True)
-            untracked = run('git', 'ls-files', '--others', '--exclude-standard', cwd=r['path']).splitlines()
-            new = [run('git', 'diff', '--no-index', '/dev/null', f, cwd=r['path'], ok=(1,)) for f in untracked]
+            untracked = run(
+                'git', 'ls-files', '--others', '--exclude-standard', cwd=r['path']
+            ).splitlines()
+            new = [
+                run('git', 'diff', '--no-index', '/dev/null', f, cwd=r['path'], ok=(1,))
+                for f in untracked
+            ]
             patch.write_text('\n'.join([run('git', 'diff', 'HEAD', cwd=r['path']), *new]) + '\n')
             r['patch'] = str(patch.relative_to(bag_dir))
     (bag_dir / 'provenance.yaml').write_text(yaml.safe_dump(info, sort_keys=False, width=120))
@@ -142,7 +159,11 @@ def write(bag_dir):
 
 def custom_data():
     info = collect()
-    pairs = {'provenance': 'provenance.yaml', 'host': info['host'], 'ros_domain_id': info['ros']['domain_id']}
+    pairs = {
+        'provenance': 'provenance.yaml',
+        'host': info['host'],
+        'ros_domain_id': info['ros']['domain_id'],
+    }
     for name, r in info['repos'].items():
         pairs[f'git_{name}'] = r['commit'][:12] + ('-dirty' if r['dirty'] else '')
     for name, c in info['containers'].items():

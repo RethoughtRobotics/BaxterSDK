@@ -4,14 +4,14 @@
 import threading
 import tkinter as tk
 
+import baxter_interface
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 
-import baxter_interface
-
 
 class HeadPanGUI:
+
     def __init__(self, node: Node, executor: MultiThreadedExecutor):
         self._node = node
         self._executor = executor
@@ -62,7 +62,7 @@ def main():
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     gui = HeadPanGUI(node, executor)
-    print('Head pan GUI ready.')
+    node.get_logger().info('Head pan GUI ready.')
     gui.run()
 
 

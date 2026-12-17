@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from baxter_core_msgs.msg import DigitalIOState
-
 from baxter_interface import digital_io
 from baxter_interface.digital_io import DigitalIO
 
@@ -17,7 +16,7 @@ def _state(pressed, is_input_only=True):
 
 
 def _make_node():
-    """Returns (mock_node, trigger_callback) where trigger_callback(msg) fires _on_io_state."""
+    """Return (mock_node, trigger_callback) that fires _on_io_state."""
     node = MagicMock()
     captured = {}
 
@@ -40,6 +39,7 @@ class Recorder:
 
 
 class TestDigitalIO(unittest.TestCase):
+
     def test_timeout_zero_does_not_wait(self):
         node, _ = _make_node()
         with patch.object(digital_io.baxter_dataflow, 'wait_for') as wait_for:

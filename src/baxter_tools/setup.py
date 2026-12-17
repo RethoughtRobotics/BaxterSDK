@@ -15,7 +15,10 @@ setup(
     zip_safe=True,
     maintainer='Andnet DeBoer',
     maintainer_email='deboerandnet@gmail.com',
-    description='Useful operational and maintenance tools for use with the Baxter Research Robot from Rethink Robotics',
+    description=(
+        'Useful operational and maintenance tools for use with '
+        'the Baxter Research Robot from Rethink Robotics'
+    ),
     license='MIT',
     extras_require={
         'test': [

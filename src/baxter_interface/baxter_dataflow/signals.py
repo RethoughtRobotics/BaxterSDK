@@ -30,6 +30,7 @@ from weakref import WeakKeyDictionary, WeakSet
 
 
 class Signal(object):
+
     def __init__(self):
         self._functions = WeakSet()
         self._methods = WeakKeyDictionary()

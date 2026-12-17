@@ -27,24 +27,20 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Head Action Server
-"""
+"""Baxter RSDK Head Action Server."""
 
-import rclpy
 from head_action.head_action import HeadActionServer
+import rclpy
 from rclpy.executors import MultiThreadedExecutor
 
 
 def main():
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_head_action_server')
     log = node.get_logger()
     log.info('Initializing head action server...')
 
     HeadActionServer(node)
-    print('Running. Ctrl-c to quit')
 
     executor = MultiThreadedExecutor()
     executor.add_node(node)

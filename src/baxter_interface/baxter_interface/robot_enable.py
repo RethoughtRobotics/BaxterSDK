@@ -27,16 +27,16 @@
 
 import errno
 
-import baxter_dataflow
 from baxter_core_msgs.msg import AssemblyState
+import baxter_dataflow
 from rclpy.node import Node
-from std_msgs.msg import Bool as Bool
-from std_msgs.msg import Empty as Empty
+from std_msgs.msg import Bool
+from std_msgs.msg import Empty
 
 
 class RobotEnable(object):
     """
-    Class RobotEnable - simple control/status wrapper around robot state
+    Control and inspect Baxter robot enable/disable/reset/stop state.
 
     enable()  - enable all joints
     disable() - disable all joints
@@ -45,15 +45,15 @@ class RobotEnable(object):
     """
 
     def __init__(self, node: Node):
-        """
-        Constructor for RobotEnable class.
-        """
-        self._state = None
+        """Initialize RobotEnable wrapper."""
+        self._state: AssemblyState | None = None
         state_topic = 'robot/state'
         self._pub_enable = node.create_publisher(Bool, 'robot/set_super_enable', 10)
         self._pub_reset = node.create_publisher(Empty, 'robot/set_super_reset', 10)
         self._pub_stop = node.create_publisher(Empty, 'robot/set_super_stop', 10)
-        self._state_sub = node.create_subscription(AssemblyState, state_topic, self._state_callback, 10)
+        self._state_sub = node.create_subscription(
+            AssemblyState, state_topic, self._state_callback, 10
+        )
 
         baxter_dataflow.wait_for(
             node,
@@ -68,7 +68,7 @@ class RobotEnable(object):
     def _toggle_enabled(self, node: Node, status):
         baxter_dataflow.wait_for(
             node,
-            test=lambda: self._state.enabled == status,
+            test=lambda: self._state is not None and self._state.enabled == status,
             timeout=2.0 if status else 5.0,
             timeout_msg=(f'Failed to {"en" if status else "dis"}able robot'),
             body=lambda: self._pub_enable.publish(Bool(data=status)),
@@ -77,30 +77,26 @@ class RobotEnable(object):
         node.get_logger().info(f'Robot {"Enabled" if status else "Disabled"}')
 
     def state(self):
-        """
-        Returns the last known robot state.
-        """
+        """Return the last known robot state."""
         return self._state
 
     def enable(self, node: Node):
-        """
-        Enable all joints
-        """
+        """Enable all joints."""
+        assert self._state is not None
         if self._state.stopped:
             node.get_logger().info('Robot Stopped: Attempting Reset...')
             self.reset(node)
         self._toggle_enabled(node=node, status=True)
 
     def disable(self, node: Node):
-        """
-        Disable all joints
-        """
+        """Disable all joints."""
         self._toggle_enabled(node=node, status=False)
 
     def reset(self, node: Node):
         """
-        Reset all joints.  Trigger JRCP hardware to reset all faults.  Disable
-        the robot.
+        Reset all joints and faults.
+
+        Trigger JRCP hardware to reset all faults and disable the robot.
         """
         error_estop = """\
 E-Stop is ASSERTED. Disengage E-Stop and then reset the robot.
@@ -114,6 +110,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
 """
 
         def is_reset():
+            assert self._state is not None
             return (
                 not self._state.enabled
                 and not self._state.stopped
@@ -122,30 +119,39 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
                 and self._state.estop_source == 0
             )
 
-        if self._state.stopped and self._state.estop_button == AssemblyState.ESTOP_BUTTON_PRESSED:
+        assert self._state is not None
+        if (
+            self._state.stopped
+            and self._state.estop_button == AssemblyState.ESTOP_BUTTON_PRESSED
+        ):
             node.get_logger().error(error_estop)
             raise IOError(errno.EREMOTEIO, 'Failed to Reset: E-Stop Engaged')
 
         node.get_logger().info('Resetting robot...')
         try:
             baxter_dataflow.wait_for(
-                node, test=is_reset, timeout=3.0, timeout_msg=error_env, body=lambda: self._pub_reset.publish(Empty())
+                node,
+                test=is_reset,
+                timeout=3.0,
+                timeout_msg=error_env,
+                body=lambda: self._pub_reset.publish(Empty()),
             )
         except OSError as e:
             if e.errno == errno.ETIMEDOUT:
-                if self._state.error and not self._state.stopped:
+                if self._state is not None and self._state.error and not self._state.stopped:
                     node.get_logger().warn(error_nonfatal)
                     return False
             raise
 
     def stop(self, node: Node):
         """
-        Simulate an e-stop button being pressed.  Robot must be reset to clear
-        the stopped state.
+        Simulate an e-stop button being pressed.
+
+        Robot must be reset to clear the stopped state.
         """
         baxter_dataflow.wait_for(
             node,
-            test=lambda: self._state.stopped,
+            test=lambda: self._state is not None and self._state.stopped,
             timeout=3.0,
             timeout_msg='Failed to stop the robot',
             body=lambda: self._pub_stop.publish(Empty()),

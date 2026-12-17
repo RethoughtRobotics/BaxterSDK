@@ -27,25 +27,23 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Joint Position Example: file playback
-"""
+"""Baxter RSDK Joint Position Example: file playback."""
 
 from __future__ import print_function
 
 import argparse
 import sys
 
+import baxter_interface
 import rclpy
 from rclpy.node import Node
 
-import baxter_interface
-
 
 class JointPosePlayback:
+
     def __init__(self, node: Node):
         self._node = node
-        self._frames = []
+        self._frames: list = []
         self._frame_idx = 0
         self._start_time = None
         self._loop_count = 0
@@ -70,8 +68,8 @@ class JointPosePlayback:
         combined = zip(names[1:], line[1:])
         cleaned = [x for x in combined if x[1] is not None]
         command = dict(cleaned)
-        left_command = dict((key, command[key]) for key in command.keys() if key[:-2] == 'left_')
-        right_command = dict((key, command[key]) for key in command.keys() if key[:-2] == 'right_')
+        left_command = {key: command[key] for key in command.keys() if key[:-2] == 'left_'}
+        right_command = {key: command[key] for key in command.keys() if key[:-2] == 'right_'}
         return (command, left_command, right_command, line)
 
     def map_file(self, filename, loops=1):
@@ -83,12 +81,12 @@ class JointPosePlayback:
         for grip, name in [(grip_left, 'left'), (grip_right, 'right')]:
             if grip.type() == 'custom':
                 continue
-            print('Calibrating %s gripper...' % name)
+            self._node.get_logger().info('Calibrating %s gripper...' % name)
             if not grip.calibrate():
-                print('Failed to calibrate %s gripper.' % name)
+                self._node.get_logger().error('Failed to calibrate %s gripper.' % name)
                 return False
 
-        print('Playing back: %s' % (filename,))
+        self._node.get_logger().info('Playing back: %s' % (filename,))
         with open(filename, 'r') as f:
             lines = f.readlines()
         keys = lines[0].rstrip().split(',')
@@ -98,7 +96,7 @@ class JointPosePlayback:
             cmd, lcmd, rcmd, values = self.clean_line(line, keys)
             frames.append((values[0], cmd, lcmd, rcmd))
 
-        print('Moving to start position...')
+        self._node.get_logger().info('Moving to start position...')
         left.move_to_joint_positions(frames[0][2])
         right.move_to_joint_positions(frames[0][3])
 
@@ -127,7 +125,10 @@ class JointPosePlayback:
         elapsed = now - self._start_time
 
         # Advance to the latest frame whose timestamp has been reached
-        while self._frame_idx + 1 < len(self._frames) and elapsed >= self._frames[self._frame_idx + 1][0]:
+        while (
+            self._frame_idx + 1 < len(self._frames)
+            and elapsed >= self._frames[self._frame_idx + 1][0]
+        ):
             self._frame_idx += 1
 
         _ts, cmd, lcmd, rcmd = self._frames[self._frame_idx]
@@ -167,7 +168,8 @@ class JointPosePlayback:
 
 
 def main():
-    """RSDK Joint Position Example: File Playback
+    """
+    Play back recorded joint positions from file.
 
     Uses Joint Position Control mode to play back a series of
     recorded joint and gripper positions.
@@ -186,29 +188,35 @@ Related examples:
   joint_recorder.py; joint_trajectory_file_playback.py.
     """
     arg_fmt = argparse.RawDescriptionHelpFormatter
-    parser = argparse.ArgumentParser(formatter_class=arg_fmt, description=main.__doc__, epilog=epilog)
+    parser = argparse.ArgumentParser(
+        formatter_class=arg_fmt, description=main.__doc__, epilog=epilog
+    )
     parser.add_argument('-f', '--file', metavar='PATH', required=True, help='path to input file')
     parser.add_argument(
-        '-l', '--loops', type=int, default=1, help='number of times to loop the input file. 0=infinite.'
+        '-l',
+        '--loops',
+        type=int,
+        default=1,
+        help='number of times to loop the input file. 0=infinite.',
     )
     args = parser.parse_args()
 
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_joint_position_file_playback')
-    print('Getting robot state... ')
+    logger = node.get_logger()
+    logger.info('Getting robot state... ')
     rs = baxter_interface.RobotEnable(node)
     init_state = rs.state().enabled
 
     def clean_shutdown():
-        print('\nExiting example...')
+        logger.info('Exiting example...')
         if not init_state:
-            print('Disabling robot...')
+            logger.info('Disabling robot...')
             rs.disable(node)
 
     rclpy.get_default_context().on_shutdown(clean_shutdown)
 
-    print('Enabling robot... ')
+    logger.info('Enabling robot... ')
     rs.enable(node)
 
     playback = JointPosePlayback(node)

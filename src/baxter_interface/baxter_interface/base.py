@@ -7,7 +7,8 @@ from rclpy.node import Node
 
 
 class BaxterNode(Node, ABC):
-    """Base class for all Baxter tool scripts.
+    """
+    Base class for all Baxter tool scripts.
 
     Extends rclpy.node.Node directly so all ROS 2 node APIs are available
     on self: self.get_logger(), self.get_clock(), self.create_timer(), etc.
@@ -35,7 +36,8 @@ class BaxterNode(Node, ABC):
         super().__init__(node_name)
 
     def spin_rate(self, rate_hz: float) -> None:
-        """Spin the executor for one period at the given rate.
+        """
+        Spin the executor for one period at the given rate.
 
         Use this at the bottom of every rate-limited loop to ensure
         subscription callbacks are delivered between iterations.
@@ -48,7 +50,8 @@ class BaxterNode(Node, ABC):
         pass
 
     def on_shutdown(self) -> None:
-        """Optional hook called after run() completes or raises.
+        """
+        Provide an optional hook called after run() completes or raises.
 
         Override to release resources, disable the robot, or publish
         a final state before rclpy.shutdown() is called.
@@ -57,12 +60,12 @@ class BaxterNode(Node, ABC):
 
     @classmethod
     def execute(cls, ros_args=None, **kwargs) -> None:
-        """Template Method: initialise ROS, create the instance, run, shut down.
+        """
+        Run the ROS lifecycle: initialise, create instance, run, shut down.
 
         rclpy.init() is called to initialises a global context.
 
-        Args:
-            ros_args: ROS 2 arguments. Defaults to None
+        :param ros_args: ROS 2 arguments. Defaults to None.
         """
         rclpy.init(args=ros_args)
         instance = cls(**kwargs)
@@ -75,7 +78,8 @@ class BaxterNode(Node, ABC):
 
 
 class BaxterInterface:
-    """Base class for all Baxter hardware interface wrappers.
+    """
+    Base class for all Baxter hardware interface wrappers.
 
     Provides a dedicated MutuallyExclusiveCallbackGroup, a consistent
     subscription factory, and a blocking wait helper.
@@ -120,13 +124,13 @@ class BaxterInterface:
         timeout_msg: str = 'timeout expired',
         body=None,
     ) -> None:
-        """Block until condition() returns True, spinning the executor each iteration.
+        """
+        Block until condition() returns True, spinning the executor each iteration.
 
-        Args:
-            condition:   Zero-argument callable that returns True when satisfied.
-            timeout:     Maximum seconds to wait. Negative means wait indefinitely.
-            timeout_msg: Message attached to the TimeoutError if exceeded.
-            body:        Optional callable invoked each iteration (e.g. re-publish a command).
+        :param condition: Zero-argument callable that returns True when satisfied.
+        :param timeout: Maximum seconds to wait. Negative means wait indefinitely.
+        :param timeout_msg: Message attached to the TimeoutError if exceeded.
+        :param body: Optional callable invoked each iteration.
         """
         baxter_dataflow.wait_for(
             self._node,

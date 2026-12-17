@@ -25,17 +25,12 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+from baxter_core_msgs.msg import NavigatorState
 import baxter_dataflow
-from baxter_core_msgs.msg import (
-    NavigatorState,
-)
+from baxter_interface import digital_io
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-
-from baxter_interface import (
-    digital_io,
-)
 
 
 class Navigator(object):
@@ -66,7 +61,7 @@ class Navigator(object):
 
     def __init__(self, location, node: Node):
         """
-        Constructor.
+        Initialize a Navigator controller.
 
         @type location: str
         @param location: body location (prefix) of Navigator to control.
@@ -85,11 +80,19 @@ class Navigator(object):
         self.button2_changed = baxter_dataflow.Signal()
         self.wheel_changed = baxter_dataflow.Signal()
 
-        qos = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1)
+        qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
 
         nav_state_topic = 'robot/navigators/{0}_navigator/state'.format(self._id)
         self._state_sub = self._node.create_subscription(
-            NavigatorState, nav_state_topic, self._on_state, qos, callback_group=self._callback_group
+            NavigatorState,
+            nav_state_topic,
+            self._on_state,
+            qos,
+            callback_group=self._callback_group,
         )
 
         self._inner_led = digital_io.DigitalIO(f'{self._id}_inner_light', node)
@@ -99,41 +102,33 @@ class Navigator(object):
         self._outer_led_idx = 1
 
         init_err_msg = f'Navigator init failed to get current state from {nav_state_topic}'
-        baxter_dataflow.wait_for(self._node, lambda: self._state is not None, timeout_msg=init_err_msg)
+        baxter_dataflow.wait_for(
+            self._node, lambda: self._state is not None, timeout_msg=init_err_msg
+        )
 
     @property
     def wheel(self):
-        """
-        Current state of the wheel
-        """
+        """Return current state of the wheel."""
         return self._state.wheel
 
     @property
     def button0(self):
-        """
-        Current state of button 0
-        """
+        """Return current state of button 0."""
         return self._state.buttons[0]
 
     @property
     def button1(self):
-        """
-        Current state of button 1
-        """
+        """Return current state of button 1."""
         return self._state.buttons[1]
 
     @property
     def button2(self):
-        """
-        Current state of button 2
-        """
+        """Return current state of button 2."""
         return self._state.buttons[2]
 
     @property
     def inner_led(self):
-        """
-        Current state of the inner LED
-        """
+        """Return current state of the inner LED."""
         return self._state.lights[self._inner_led_idx]
 
     @inner_led.setter
@@ -148,9 +143,7 @@ class Navigator(object):
 
     @property
     def outer_led(self):
-        """
-        Current state of the outer LED.
-        """
+        """Return current state of the outer LED."""
         return self._state.lights[self._outer_led_idx]
 
     @outer_led.setter
@@ -169,11 +162,11 @@ class Navigator(object):
             try:
                 self._inner_led_idx = self._state.light_names.index('inner')
             except ValueError:
-                print('Failed to find inner light in state message')
+                self._node.get_logger().warning('Failed to find inner light in state message')
             try:
                 self._outer_led_idx = self._state.light_names.index('outer')
             except ValueError:
-                print('Failed to find outer light in state message')
+                self._node.get_logger().warning('Failed to find outer light in state message')
         if self._state == msg:
             return
 

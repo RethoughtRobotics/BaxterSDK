@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-rosbag2 \
         ros-${ROS_DISTRO}-rosbag2-storage-mcap \
         ros-${ROS_DISTRO}-rosbag2-compression-zstd \
-        python3-venv python3-pip python3-scipy python3-yaml python3-matplotlib python3-colcon-common-extensions \
+        python3-venv python3-pip python3-opencv python3-scipy python3-yaml python3-matplotlib python3-colcon-common-extensions \
         libegl1 libgl1 libglvnd0 libgles2 \
         ffmpeg git curl tmux \
     && rm -rf /var/lib/apt/lists/*

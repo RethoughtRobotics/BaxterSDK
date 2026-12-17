@@ -35,7 +35,9 @@
 #
 
 """
-The Bezier library was  implemented as a class project in CIS515,
+Compute Cubic Bezier Splines for R2..RN control points.
+
+The Bezier library was implemented as a class project in CIS515,
 Fundamentals of Linear Algebra, taught by Professor Jean Gallier
 in the summer of 2011 at the University of Pennsylvania. For an
 excellent explanation of Cubic Bezier Curves, and the math
@@ -55,30 +57,14 @@ where C0 continuity exists: C_(i)(1) = C_(i+1)(0)
 where C1 continuity exists: C'_(i)(1) = C'_(i+1)(0)
 and where C2 continuity exists: C"_(i)(1) = C"_(i+1)(0)
 
-ex. usage:
-import numpy
-import bezier
-points_array = numpy.array([[1, 2, 3], [4, 4, 4],
-                            [6, 4, 6], [2, 5, 6],
-                            [5, 6, 7]])
-d_pts = bezier.de_boor_control_pts(points_array)
-b_coeffs = bezier.bezier_coefficients(points_array, d_pts)
-b_curve = bezier.bezier_curve(b_coeffs, 50)
-#  plotting example
-import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
-fig = plt.figure()
-ax = fig.gca(projection='3d')
-#plot bezier curve
-ax.plot(b_curve[:,0], b_curve[:,1], b_curve[:,2])
-#plot specified points
-ax.plot(points_array[:,0], points_array[:,1], points_array[:,2], 'g*')
-ax.set_title("Cubic Bezier Spline")
-ax.set_xlabel("X")
-ax.set_ylabel("Y")
-ax.set_zlabel("Z")
-ax.legend(["Bezier Curve", "Control Points"], loc=2)
-plt.show()
+ex. usage::
+
+    import numpy
+    import bezier
+    points_array = numpy.array([[1, 2, 3], [4, 4, 4], [6, 4, 6], [2, 5, 6], [5, 6, 7]])
+    d_pts = bezier.de_boor_control_pts(points_array)
+    b_coeffs = bezier.bezier_coefficients(points_array, d_pts)
+    b_curve = bezier.bezier_curve(b_coeffs, 50)
 """
 
 import numpy as np
@@ -86,27 +72,13 @@ import numpy as np
 
 def de_boor_control_pts(points_array, d0=None, dN=None, natural=True):
     """
-    Compute the de Boor control points for a given
-    set for control points
+    Compute the de Boor control points for given control points.
 
-    params:
-        points_array: array of user-supplied control points
-            numpy.array of size N by k
-            N is the number of input control points
-            k is the number of dimensions for each point
-
-        d0: the first control point - None if "natural"
-            numpy.array of size 1 by k
-
-        dN: the last control point - None if "natural"
-            numpy.array of size 1 by k
-
-        natural: flag to signify natural start/end conditions
-            bool
-
-    returns:
-        d_pts: array of de Boor control points
-            numpy.array of size N+3 by k
+    :param points_array: N x k array of user-supplied control points
+    :param d0: first control point (1 x k), or None if natural
+    :param dN: last control point (1 x k), or None if natural
+    :param natural: signify natural start/end conditions
+    :return: N+3 x k array of de Boor control points
     """
     # N+3 auxiliary points required to compute d_pts
     # dpts_(-1) = x_(0)
@@ -145,7 +117,7 @@ def de_boor_control_pts(points_array, d0=None, dN=None, natural=True):
                 x[0, 0] = 6 * points_array[1, col] - 1.5 * d0[0, col]
             x[range(1, N - 3 + 1), 0] = 6 * points_array[range(2, N - 2 + 1), col]
             # Solve bezier interpolation
-            d_pts[2 : N + 1, col] = np.linalg.solve(A, x).T
+            d_pts[2:(N + 1), col] = np.linalg.solve(A, x).T
         else:
             # Compute start / end conditions
             if natural:
@@ -171,9 +143,7 @@ def de_boor_control_pts(points_array, d0=None, dN=None, natural=True):
 
 def bezier_coefficients(points_array, d_pts=None):
     """
-    Compute the Bezier coefficients for a given
-    set for user-supplied control pts and
-    de Boor control pts.
+    Compute the Bezier coefficients for control points and de Boor points.
 
     These B coeffs are used to compute the cubic
     splines for each cubic spline segment as
@@ -182,19 +152,9 @@ def bezier_coefficients(points_array, d_pts=None):
     C(t) = (1 - t)^3*b0 + 3(1 - t)*b1
             + 3(1 - t)*t^2*b2 + t^3*b3
 
-    params:
-        points_array: array of user-supplied control points
-            numpy.array of size N by k
-            N is the number of control points
-            k is the number of dimensions for each point
-
-        d_pts: array of de Boor control points
-            numpy.array of size N+3 by k
-
-    returns:
-        b_coeffs: k-dimensional array of 4 Bezier coefficients
-            for every control point
-            numpy.array of size N by 4 by k
+    :param points_array: N x k array of user-supplied control points
+    :param d_pts: N+3 x k array of de Boor control points
+    :return: k x N x 4 array of Bezier coefficients
     """
     (rows, k) = np.shape(points_array)
     N = rows - 1  # N minus 1 because points array includes x_0
@@ -213,22 +173,30 @@ def bezier_coefficients(points_array, d_pts=None):
                 for axis_pos in range(0, k):
                     b_coeffs[axis_pos, i, 0] = points_array[points_array_i - 1, axis_pos]
                     b_coeffs[axis_pos, i, 1] = d_pts[d_pts_i - 1, axis_pos]
-                    b_coeffs[axis_pos, i, 2] = 0.5 * d_pts[d_pts_i - 1, axis_pos] + 0.5 * d_pts[d_pts_i, axis_pos]
+                    b_coeffs[axis_pos, i, 2] = (
+                        0.5 * d_pts[d_pts_i - 1, axis_pos]
+                        + 0.5 * d_pts[d_pts_i, axis_pos]
+                    )
                     b_coeffs[axis_pos, i, 3] = points_array[points_array_i, axis_pos]
             elif i == N - 1:
                 for axis_pos in range(0, k):
                     b_coeffs[axis_pos, i, 0] = points_array[points_array_i - 1, axis_pos]
-                    b_coeffs[axis_pos, i, 1] = 0.5 * d_pts[d_pts_i - 1, axis_pos] + 0.5 * d_pts[d_pts_i, axis_pos]
+                    b_coeffs[axis_pos, i, 1] = (
+                        0.5 * d_pts[d_pts_i - 1, axis_pos]
+                        + 0.5 * d_pts[d_pts_i, axis_pos]
+                    )
                     b_coeffs[axis_pos, i, 2] = d_pts[d_pts_i, axis_pos]
                     b_coeffs[axis_pos, i, 3] = points_array[points_array_i, axis_pos]
             else:
                 for axis_pos in range(0, k):
                     b_coeffs[axis_pos, i, 0] = points_array[points_array_i - 1, axis_pos]
                     b_coeffs[axis_pos, i, 1] = (
-                        2.0 / 3.0 * d_pts[d_pts_i - 1, axis_pos] + 1.0 / 3.0 * d_pts[d_pts_i, axis_pos]
+                        2.0 / 3.0 * d_pts[d_pts_i - 1, axis_pos]
+                        + 1.0 / 3.0 * d_pts[d_pts_i, axis_pos]
                     )
                     b_coeffs[axis_pos, i, 2] = (
-                        1.0 / 3.0 * d_pts[d_pts_i - 1, axis_pos] + 2.0 / 3.0 * d_pts[d_pts_i, axis_pos]
+                        1.0 / 3.0 * d_pts[d_pts_i - 1, axis_pos]
+                        + 2.0 / 3.0 * d_pts[d_pts_i, axis_pos]
                     )
                     b_coeffs[axis_pos, i, 3] = points_array[points_array_i, axis_pos]
 
@@ -237,25 +205,11 @@ def bezier_coefficients(points_array, d_pts=None):
 
 def _cubic_spline_point(b_coeff, t):
     """
-    Internal convenience function for calculating
-    a k-dimensional point defined by the supplied
-    Bezier coefficients. Finds the point that
-    describes the current position along the bezier
-    segment for k dimensions.
+    Calculate a k-dimensional point along the supplied Bezier segment.
 
-    params:
-        b_coeff => b0...b3: Four k-dimensional Bezier
-            coefficients each one is a numpy.array
-            of size k by 1, so
-            b_coeff is a numpy array of size k by 4
-            k is the number of dimensions for each
-            coefficient
-        t: percentage of time elapsed for this segment
-            0 <= int <= 1.0
-
-    returns:
-        current position in k dimensions
-            numpy.array of size 1 by k
+    :param b_coeff: k x 4 array of Bezier coefficients
+    :param t: normalized elapsed time in [0, 1]
+    :return: 1 x k position vector
     """
     return (
         pow((1 - t), 3) * b_coeff[:, 0]
@@ -267,25 +221,12 @@ def _cubic_spline_point(b_coeff, t):
 
 def bezier_point(b_coeffs, b_index, t):
     """
-    Finds the k values that describe the current
-    position along the bezier curve for k dimensions.
+    Find the k values describing the current position on the bezier curve.
 
-    params:
-        b_coeffs: k-dimensional array
-            for every control point with 4 Bezier coefficients
-            numpy.array of size k by N by 4
-            N is the number of control points
-            k is the number of dimensions for each point
-        b_index: index position out between two of
-            the N b_coeffs for this point in time
-            int
-        t: percentage of time that has passed between
-            the two control points
-            0 <= int <= 1.0
-
-    returns:
-        b_point: current position in k dimensions
-            numpy.array of size 1 by k
+    :param b_coeffs: k x N x 4 array of Bezier coefficients
+    :param b_index: control-point segment index
+    :param t: normalized elapsed time in [0, 1]
+    :return: 1 x k position vector
     """
     if b_index <= 0:
         b_point = b_coeffs[:, 0, 0]
@@ -301,24 +242,11 @@ def bezier_point(b_coeffs, b_index, t):
 
 def bezier_curve(b_coeffs, num_intervals):
     """
-    Iterpolation of the entire Bezier curve at once,
-    using a specified number of intervals between
-    control points (encapsulated by b_coeffs).
+    Interpolate the entire Bezier curve at once across segments.
 
-    params:
-        b_coeffs: k-dimensional array of 4 Bezier coefficients
-            for every control point
-            numpy.array of size N by 4 by k
-            N is the number of control points
-            k is the number of dimensions for each point
-        num_intervals: the number of intervals between
-            control points
-            int > 0
-
-    returns:
-        b_curve: positions along the bezier curve in k-dimensions
-            numpy.array of size N*num_interval+1  by k
-            (the +1 is to include the start position on the curve)
+    :param b_coeffs: k x N x 4 array of Bezier coefficients
+    :param num_intervals: intervals between control points (> 0)
+    :return: (N * num_intervals + 1) x k interpolated positions
     """
     assert num_intervals > 0, 'Invalid number of intervals chosen (must be greater than 0)'
     interval = 1.0 / num_intervals
@@ -329,5 +257,7 @@ def bezier_curve(b_coeffs, num_intervals):
     for current_bpt in range(num_bpts):
         b_coeff_set = b_coeffs[:, current_bpt, range(4)]
         for iteration, t in enumerate(np.linspace(interval, 1, num_intervals)):
-            b_curve[(current_bpt * num_intervals + iteration + 1), :] = _cubic_spline_point(b_coeff_set, t)
+            b_curve[(current_bpt * num_intervals + iteration + 1), :] = _cubic_spline_point(
+                b_coeff_set, t
+            )
     return b_curve

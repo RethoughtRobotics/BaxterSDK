@@ -25,25 +25,23 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Gripper Action Server
-"""
+"""Baxter RSDK Gripper Action Server."""
 
 from math import fabs
 import threading
 
-import rclpy
+import baxter_dataflow
+import baxter_interface
 from control_msgs.action import GripperCommand
 from rcl_interfaces.msg import SetParametersResult
+import rclpy
 from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 
-import baxter_dataflow
-import baxter_interface
-
 
 class GripperActionServer(object):
+
     def __init__(self, gripper, node: Node):
         self._node = node
         self._param_lock = threading.Lock()
@@ -166,7 +164,8 @@ class GripperActionServer(object):
         if self._type == 'electric':
             return (
                 self._gripper.force() > self._gripper.parameters()['moving_force']
-                or fabs(self._gripper.position() - position) < self._gripper.parameters()['dead_zone']
+                or fabs(self._gripper.position() - position)
+                < self._gripper.parameters()['dead_zone']
             )
         elif self._type == 'suction':
             if position >= 100.0:
@@ -184,7 +183,9 @@ class GripperActionServer(object):
                 effort = 100.0
 
             if self._gripper.error():
-                self._node.get_logger().error('%s: Gripper error - please restart action server.' % (self._action_name,))
+                self._node.get_logger().error(
+                    '%s: Gripper error - please restart action server.' % (self._action_name,)
+                )
                 goal_handle.abort()
                 return result
 
@@ -206,11 +207,15 @@ class GripperActionServer(object):
             def now_from_start(start):
                 return self._node.get_clock().now().nanoseconds * 1e-9 - start
 
-            while (now_from_start(start_time) < self._timeout or self._timeout < 0.0) and rclpy.ok():
+            while (
+                now_from_start(start_time) < self._timeout or self._timeout < 0.0
+            ) and rclpy.ok():
                 _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
                 if goal_handle.is_cancel_requested:
                     self._gripper.stop()
-                    self._node.get_logger().info('%s: Gripper Action Preempted' % (self._action_name,))
+                    self._node.get_logger().info(
+                        '%s: Gripper Action Preempted' % (self._action_name,)
+                    )
                     goal_handle.canceled()
                     return result
                 self._update_feedback(position, goal_handle, result)
@@ -218,13 +223,17 @@ class GripperActionServer(object):
                     goal_handle.succeed()
                     return result
                 self._command_gripper(position)
-                _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
+                _remaining = _period - (
+                    self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start
+                )
                 if _remaining > 0.0:
                     baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
 
             self._gripper.stop()
             if rclpy.ok():
-                self._node.get_logger().error('%s: Gripper Command Not Achieved in Allotted Time' % (self._action_name,))
+                self._node.get_logger().error(
+                    '%s: Gripper Command Not Achieved in Allotted Time' % (self._action_name,)
+                )
             self._update_feedback(position, goal_handle, result)
             goal_handle.abort()
             return result

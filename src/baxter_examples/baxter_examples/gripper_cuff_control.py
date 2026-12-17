@@ -30,15 +30,14 @@
 import argparse
 import sys
 
-import rclpy
-from rclpy.node import Node
-
 from baxter_interface import (
     CHECK_VERSION,
     DigitalIO,
     Gripper,
     Navigator,
 )
+import rclpy
+from rclpy.node import Node
 
 
 class GripperConnect(object):
@@ -51,6 +50,8 @@ class GripperConnect(object):
 
     def __init__(self, arm, node: Node, lights=True):
         """
+        Initialize gripper cuff button bindings for one arm.
+
         @type arm: str
         @param arm: arm of gripper to control {left, right}
         @type lights: bool
@@ -70,10 +71,14 @@ class GripperConnect(object):
         if self._gripper.type() != 'custom':
             if not (self._gripper.calibrated() or self._gripper.calibrate()):
                 self._node.get_logger().warn(
-                    f'{self._gripper.name.capitalize()} ({self._gripper.type()}) calibration failed.'
+                    f'{self._gripper.name.capitalize()} '
+                    f'({self._gripper.type()}) calibration failed.'
                 )
         else:
-            msg = ('%s (%s) not capable of gripper commands. Running cuff-light connection only.') % (
+            msg = (
+                '%s (%s) not capable of gripper commands. '
+                'Running cuff-light connection only.'
+            ) % (
                 self._gripper.name.capitalize(),
                 self._gripper.type(),
             )
@@ -86,7 +91,9 @@ class GripperConnect(object):
         if lights:
             self._light_io.state_changed.connect(self._light_action)
 
-        self._node.get_logger().info(f'{self._gripper.name.capitalize()} Cuff Control initialized...')
+        self._node.get_logger().info(
+            f'{self._gripper.name.capitalize()} Cuff Control initialized...'
+        )
 
     def _open_action(self, value):
         if value and self._is_grippable():
@@ -110,7 +117,9 @@ class GripperConnect(object):
         if self._gripper.calibrated():
             return True
         elif value == 'electric':
-            self._node.get_logger().info(f'calibrating {self._gripper.name.capitalize()}...')
+            self._node.get_logger().info(
+                f'calibrating {self._gripper.name.capitalize()}...'
+            )
             return self._gripper.calibrate()
         else:
             return False
@@ -120,12 +129,12 @@ class GripperConnect(object):
 
 
 def main():
-    """RSDK Gripper Button Control Example
+    """
+    Connect cuff buttons to gripper open/close commands.
 
-    Connects cuff buttons to gripper open/close commands:
-        'Circle' Button    - open gripper
-        'Dash' Button      - close gripper
-        Cuff 'Squeeze'     - turn on Nav lights
+    'Circle' Button    - open gripper
+    'Dash' Button      - close gripper
+    Cuff 'Squeeze'     - turn on Nav lights
 
     Run this example in the background or in another terminal
     to be able to easily control the grippers by hand while
@@ -142,7 +151,11 @@ def main():
         help='gripper limb to control (default: both)',
     )
     parser.add_argument(
-        '-n', '--no-lights', dest='lights', action='store_false', help='do not trigger lights on cuff grasp'
+        '-n',
+        '--no-lights',
+        dest='lights',
+        action='store_false',
+        help='do not trigger lights on cuff grasp',
     )
     args = parser.parse_args()
 
@@ -150,11 +163,12 @@ def main():
     node = rclpy.create_node('rsdk_gripper_cuff_control_%s' % (args.gripper,))
 
     arms = (args.gripper,) if args.gripper != 'both' else ('left', 'right')
-    _grip_ctrls = [GripperConnect(arm, node, args.lights) for arm in arms]
+    grip_ctrls = [GripperConnect(arm, node, args.lights) for arm in arms]
 
-    print('Press cuff buttons to control grippers. Spinning...')
+    node.get_logger().info('Press cuff buttons to control grippers. Spinning...')
     rclpy.spin(node)
-    print('Gripper Button Control Finished.')
+    del grip_ctrls
+    node.get_logger().info('Gripper Button Control Finished.')
     return 0
 
 

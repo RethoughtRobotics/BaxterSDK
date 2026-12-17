@@ -27,11 +27,9 @@
 
 import errno
 
+from baxter_core_msgs.msg import RobustControllerStatus
 import baxter_dataflow
 import rclpy
-from baxter_core_msgs.msg import (
-    RobustControllerStatus,
-)
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -41,7 +39,7 @@ class RobustController(object):
 
     def __init__(self, node: Node, namespace, enable_msg, disable_msg, timeout=60):
         """
-        Wrapper around controlling a RobustController
+        Wrap control of a RobustController.
 
         @param namespace: namespace containing the enable and status topics
         @param enable_msg: message to send to enable the RC
@@ -50,9 +48,15 @@ class RobustController(object):
         """
         self._node = node
 
-        qos = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1)
+        qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
 
-        self._command_pub = self._node.create_publisher(type(enable_msg), namespace + '/enable', qos)
+        self._command_pub = self._node.create_publisher(
+            type(enable_msg), namespace + '/enable', qos
+        )
 
         self._status_sub = self._node.create_subscription(
             RobustControllerStatus, namespace + '/status', self._callback, qos
@@ -121,9 +125,7 @@ class RobustController(object):
             self._return = errno.ECONNABORTED
 
     def run(self):
-        """
-        Enable the RobustController and run until completion or error.
-        """
+        """Enable the RobustController and run until completion or error."""
         self._state = self.STATE_STARTING
         self._command_pub.publish(self._enable_msg)
         self._run_loop()

@@ -28,16 +28,17 @@
 
 import threading
 
-import baxter_dataflow
+from typing import Any
+
 from baxter_core_msgs.msg import (
     HeadPanCommand,
     HeadState,
 )
+import baxter_dataflow
+from baxter_interface import settings
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool
-
-from baxter_interface import settings
 
 
 class Head(object):
@@ -49,10 +50,8 @@ class Head(object):
     """
 
     def __init__(self, node: Node):
-        """
-        Constructor.
-        """
-        self._state = dict()
+        """Initialize the head interface."""
+        self._state: dict[str, Any] = {}
         self._state_lock = threading.Lock()
         self._node = node
 
@@ -62,12 +61,18 @@ class Head(object):
             depth=1,
         )
 
-        self._pub_pan = self._node.create_publisher(HeadPanCommand, '/robot/head/command_head_pan', qos)
+        self._pub_pan = self._node.create_publisher(
+            HeadPanCommand, '/robot/head/command_head_pan', qos
+        )
 
-        self._pub_nod = self._node.create_publisher(Bool, '/robot/head/command_head_nod', qos)
+        self._pub_nod = self._node.create_publisher(
+            Bool, '/robot/head/command_head_nod', qos
+        )
 
         state_topic = '/robot/head/head_state'
-        self._sub_state = self._node.create_subscription(HeadState, state_topic, self._on_head_state, qos)
+        self._sub_state = self._node.create_subscription(
+            HeadState, state_topic, self._on_head_state, qos
+        )
 
         baxter_dataflow.wait_for(
             self._node,
@@ -131,7 +136,10 @@ class Head(object):
             cmd_speed = speed / 100.0
         else:
             cmd_speed = speed
-        if cmd_speed < HeadPanCommand.MIN_SPEED_RATIO or cmd_speed > HeadPanCommand.MAX_SPEED_RATIO:
+        if (
+            cmd_speed < HeadPanCommand.MIN_SPEED_RATIO
+            or cmd_speed > HeadPanCommand.MAX_SPEED_RATIO
+        ):
             self._node.get_logger().error(
                 ('Commanded Speed, ({0}), outside of valid range [{1}, {2}]').format(
                     cmd_speed, HeadPanCommand.MIN_SPEED_RATIO, HeadPanCommand.MAX_SPEED_RATIO
@@ -143,7 +151,7 @@ class Head(object):
         if not timeout == 0:
             baxter_dataflow.wait_for(
                 self._node,
-                lambda: (abs(self.pan() - angle) <= settings.HEAD_PAN_ANGLE_TOLERANCE),
+                lambda: abs(self.pan() - angle) <= settings.HEAD_PAN_ANGLE_TOLERANCE,
                 timeout=timeout,
                 rate=100,
                 timeout_msg=f'Failed to move head to pan command {angle}',

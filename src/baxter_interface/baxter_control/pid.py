@@ -6,11 +6,10 @@
 
 class PID(object):
     """
-    PID control class
+    Simplify a positional/velocity/derivative PID control loop.
 
-    This class implements a simplistic PID control algorithm. When first
-    instantiated all the gain variables are set to zero, so calling
-    the method compute_output will just return zero.
+    When first instantiated all the gain variables are set to zero, so calling
+    compute_output returns zero until gains are configured.
     """
 
     def __init__(self, kp=0.0, ki=0.0, kd=0.0):
@@ -22,10 +21,7 @@ class PID(object):
         self.initialize()
 
     def initialize(self):
-        """
-        Initialize pid controller.
-        """
-
+        """Initialize pid controller."""
         self._prev_err = 0.0
 
         # reset result variables
@@ -34,28 +30,23 @@ class PID(object):
         self._cd = 0.0
 
     def set_kp(self, invar):
-        """
-        Set proportional gain.
-        """
+        """Set proportional gain."""
         self._kp = invar
 
     def set_ki(self, invar):
-        """
-        Set integral gain.
-        """
+        """Set integral gain."""
         self._ki = invar
 
     def set_kd(self, invar):
-        """
-        Set derivative gain.
-        """
+        """Set derivative gain."""
         self._kd = invar
 
     def compute_output(self, error, dt):
         """
-        Performs a PID computation and returns a control value based on
-        the elapsed time (dt) and the error signal from a summing junction
-        (the error parameter).
+        Perform a PID computation and return a control value.
+
+        Uses the elapsed time (dt) and the error signal from a summing
+        junction (the error parameter).
         """
         de = error - self._prev_err  # get delta error
 

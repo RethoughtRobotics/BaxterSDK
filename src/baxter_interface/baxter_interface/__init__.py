@@ -25,32 +25,41 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-from .analog_io import AnalogIO as AnalogIO
-from .base import BaxterInterface as BaxterInterface
-from .base import BaxterNode as BaxterNode
-from .camera import CameraController as CameraController
-from .digital_io import DigitalIO as DigitalIO
-from .gripper import Gripper as Gripper
-from .head import Head as Head
-from .limb import Limb as Limb
-from .navigator import Navigator as Navigator
-from .robot_enable import RobotEnable as RobotEnable
-from .robust_controller import RobustController as RobustController
+from .analog_io import AnalogIO
+from .base import BaxterInterface, BaxterNode
+from .camera import CameraController
+from .digital_io import DigitalIO
+from .gripper import Gripper
+from .head import Head
+from .limb import Limb
+from .navigator import Navigator
+from .robot_enable import RobotEnable
+from .robust_controller import RobustController
 from .settings import (
-    CHECK_VERSION as CHECK_VERSION,
+    CHECK_VERSION,
+    HEAD_PAN_ANGLE_TOLERANCE,
+    JOINT_ANGLE_TOLERANCE,
+    SDK_VERSION,
+    VERSIONS_SDK2GRIPPER,
+    VERSIONS_SDK2ROBOT,
 )
-from .settings import (
-    HEAD_PAN_ANGLE_TOLERANCE as HEAD_PAN_ANGLE_TOLERANCE,
-)
-from .settings import (
-    JOINT_ANGLE_TOLERANCE as JOINT_ANGLE_TOLERANCE,
-)
-from .settings import (
-    SDK_VERSION as SDK_VERSION,
-)
-from .settings import (
-    VERSIONS_SDK2GRIPPER as VERSIONS_SDK2GRIPPER,
-)
-from .settings import (
-    VERSIONS_SDK2ROBOT as VERSIONS_SDK2ROBOT,
-)
+
+__all__ = [
+    'AnalogIO',
+    'BaxterInterface',
+    'BaxterNode',
+    'CameraController',
+    'CHECK_VERSION',
+    'DigitalIO',
+    'Gripper',
+    'Head',
+    'HEAD_PAN_ANGLE_TOLERANCE',
+    'JOINT_ANGLE_TOLERANCE',
+    'Limb',
+    'Navigator',
+    'RobotEnable',
+    'RobustController',
+    'SDK_VERSION',
+    'VERSIONS_SDK2GRIPPER',
+    'VERSIONS_SDK2ROBOT',
+]

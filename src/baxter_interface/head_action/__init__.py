@@ -25,4 +25,6 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-from head_action.head_action import HeadActionServer as HeadActionServer
+from head_action.head_action import HeadActionServer
+
+__all__ = ['HeadActionServer']

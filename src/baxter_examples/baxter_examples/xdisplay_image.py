@@ -44,8 +44,7 @@ from sensor_msgs.msg import (
 
 def send_image(path, node: Node):
     """
-    Send the image located at the specified path to the head
-    display on Baxter.
+    Send the image at the specified path to Baxter's head display.
 
     @param path: path to the image file to load and send
     """
@@ -62,8 +61,7 @@ def send_image(path, node: Node):
 
 def send_gif(path, node: Node):
     """
-    Send the gif located at the specified path to the head
-    display on Baxter.
+    Send the gif at the specified path to Baxter's head display.
 
     @param path: path to the gif file to load and send
     """
@@ -86,9 +84,8 @@ def send_gif(path, node: Node):
 
 
 def main():
-    """RSDK Xdisplay Example: Image Display
-
-    Displays a given image file on Baxter's face.
+    """
+    Display a given image file on Baxter's face.
 
     Pass the relative or absolute file path to an image file on your
     computer, and the example will read and convert the image using
@@ -101,11 +98,20 @@ Notes:
     Image formats are those supported by OpenCv - LoadImage().
     """
     arg_fmt = argparse.RawDescriptionHelpFormatter
-    parser = argparse.ArgumentParser(formatter_class=arg_fmt, description=main.__doc__, epilog=epilog)
+    parser = argparse.ArgumentParser(
+        formatter_class=arg_fmt, description=main.__doc__, epilog=epilog
+    )
     required = parser.add_argument_group('required arguments')
-    required.add_argument('-f', '--file', metavar='PATH', required=True, help='Path to image file to send')
+    required.add_argument(
+        '-f', '--file', metavar='PATH', required=True, help='Path to image file to send'
+    )
     parser.add_argument(
-        '-d', '--delay', metavar='SEC', type=float, default=0.0, help='Time in seconds to wait before publishing image'
+        '-d',
+        '--delay',
+        metavar='SEC',
+        type=float,
+        default=0.0,
+        help='Time in seconds to wait before publishing image',
     )
     args = parser.parse_args()
     rclpy.init()
@@ -117,7 +123,9 @@ Notes:
 
     # Wait for specified time
     if args.delay > 0:
-        node.get_logger().info((f'Waiting for {args.delay} second(s) before publishing image to face'))
+        node.get_logger().info(
+            f'Waiting for {args.delay} second(s) before publishing image to face'
+        )
         time.sleep(args.delay)
 
     if args.file.lower().endswith('.gif'):

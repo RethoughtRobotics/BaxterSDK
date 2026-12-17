@@ -27,20 +27,18 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Head Action Client Example
-"""
+"""Baxter RSDK Head Action Client Example."""
 
 import sys
 
-import rclpy
-from control_msgs.action import SingleJointPosition
-from rclpy.action import ActionClient
-
 import baxter_interface
+from control_msgs.action import SingleJointPosition
+import rclpy
+from rclpy.action import ActionClient
 
 
 class HeadClient(object):
+
     def __init__(self, node):
         self._node = node
         ns = 'robot/head/head_action'
@@ -91,7 +89,8 @@ class HeadClient(object):
 
 
 def main():
-    """RSDK Head Example: Action Client
+    """
+    Run the head action client example.
 
     Demonstrates creating a client of the Head Action Server,
     which enables sending commands of standard action type
@@ -100,14 +99,14 @@ def main():
     The example will command the head to a position.
     Be sure to start Baxter's head_action_server before running this example.
     """
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_head_action_client')
-    print('Getting robot state... ')
+    logger = node.get_logger()
+    logger.info('Getting robot state... ')
     rs = baxter_interface.RobotEnable(node=node)
-    print('Enabling robot... ')
+    logger.info('Enabling robot... ')
     rs.enable(node)
-    print('Running. Ctrl-c to quit')
+    logger.info('Running. Ctrl-c to quit')
 
     hc = HeadClient(node)
     hc.command(position=0.0, velocity=1.0)
@@ -119,8 +118,8 @@ def main():
     hc.command(position=-1.0, velocity=0.4)
     hc.wait()
     hc.command(position=0.0, velocity=0.6)
-    print(hc.wait())
-    print('Exiting - Head Action Test Example Complete')
+    logger.info(str(hc.wait()))
+    logger.info('Exiting - Head Action Test Example Complete')
 
     node.destroy_node()
     rclpy.shutdown()

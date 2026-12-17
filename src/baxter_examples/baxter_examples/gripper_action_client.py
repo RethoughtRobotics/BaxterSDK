@@ -27,22 +27,20 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Gripper Action Client Example
-"""
+"""Baxter RSDK Gripper Action Client Example."""
 
 import argparse
 import sys
 
-import rclpy
+import baxter_interface
 from control_msgs.action import GripperCommand
+import rclpy
 from rclpy.action import ActionClient
 from rclpy.utilities import remove_ros_args
 
-import baxter_interface
-
 
 class GripperClient(object):
+
     def __init__(self, gripper, node):
         self._node = node
         ns = 'robot/end_effector/' + gripper + '_gripper/gripper_action'
@@ -51,9 +49,13 @@ class GripperClient(object):
         self._goal_handle = None
         self._result_future = None
 
-        self._node.get_logger().info('Waiting for %s gripper action server...' % gripper.capitalize())
+        self._node.get_logger().info(
+            'Waiting for %s gripper action server...' % gripper.capitalize()
+        )
         if not self._client.wait_for_server(timeout_sec=10.0):
-            self._node.get_logger().error('Exiting - %s Gripper Action Server Not Found' % gripper.capitalize())
+            self._node.get_logger().error(
+                'Exiting - %s Gripper Action Server Not Found' % gripper.capitalize()
+            )
             sys.exit(1)
         self.clear()
 
@@ -93,7 +95,8 @@ class GripperClient(object):
 
 
 def main():
-    """RSDK Gripper Example: Action Client
+    """
+    Run the gripper action client example.
 
     Demonstrates creating a client of the Gripper Action Server,
     which enables sending commands of standard action type
@@ -116,14 +119,14 @@ def main():
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])
     gripper = args.gripper
 
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_gripper_action_client_%s' % (gripper,))
-    print('Getting robot state... ')
+    logger = node.get_logger()
+    logger.info('Getting robot state... ')
     rs = baxter_interface.RobotEnable(node=node)
-    print('Enabling robot... ')
+    logger.info('Enabling robot... ')
     rs.enable(node)
-    print('Running. Ctrl-c to quit')
+    logger.info('Running. Ctrl-c to quit')
 
     gc = GripperClient(gripper, node)
     gc.command(position=0.0, effort=50.0)
@@ -137,8 +140,8 @@ def main():
     gc.command(position=0.0, effort=30.0)
     gc.wait()
     gc.command(position=100.0, effort=40.0)
-    print(gc.wait())
-    print('Exiting - Gripper Action Test Example Complete')
+    logger.info(str(gc.wait()))
+    logger.info('Exiting - Gripper Action Test Example Complete')
 
     node.destroy_node()
     rclpy.shutdown()

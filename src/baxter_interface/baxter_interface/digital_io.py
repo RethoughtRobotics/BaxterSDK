@@ -28,11 +28,11 @@
 import errno
 import time
 
-import baxter_dataflow
 from baxter_core_msgs.msg import (
     DigitalIOState,
     DigitalOutputCommand,
 )
+import baxter_dataflow
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -40,8 +40,7 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 class DigitalIO(object):
     """
-    Interface class for a simple Digital Input and/or Output on the
-    Baxter robot
+    Interface class for a simple Digital Input/Output on the Baxter robot.
 
     Input
       - read input state
@@ -50,14 +49,16 @@ class DigitalIO(object):
       - read current output state
     """
 
-    def __init__(self, component_id: str, node: Node, timeout: float = 2.0, debounce: float = 0.0):
+    def __init__(
+        self, component_id: str, node: Node, timeout: float = 2.0, debounce: float = 0.0
+    ):
         """
-        Constructor.
+        Initialize a DigitalIO component interface.
 
         @param component_id: unique id of the digital component
-        @param timeout: seconds to wait for the first state; 0 does not wait, and state is None
-            until it arrives (e.g. a simulator that publishes no IO)
-        @param debounce: seconds a press must follow the last release to signal state_changed;
+        @param timeout: seconds to wait for the first state; 0 does not wait
+            and state is None until it arrives (e.g. a simulator without IO)
+        @param debounce: seconds a press must follow release to signal edge;
             Baxter's navigator buttons bounce on release (0.2 s is enough)
         """
         self._node = node
@@ -99,16 +100,14 @@ class DigitalIO(object):
             )
 
     def _on_io_state(self, msg):
-        """
-        Updates the internally stored state of the Digital Input/Output.
-        """
+        """Update the internally stored state of the Digital Input/Output."""
         new_state = msg.state == DigitalIOState.PRESSED
         if self._state is None:
             self._is_output = not msg.is_input_only
         old_state = self._state
         self._state = new_state
 
-        # trigger signal if changed, a press only once debounce has passed since the last release
+        # trigger signal if changed, a press only once debounce has passed
         if old_state is not None and old_state != new_state:
             now = time.monotonic()
             if not new_state:
@@ -119,22 +118,18 @@ class DigitalIO(object):
 
     @property
     def is_output(self):
-        """
-        Accessor to check if IO is capable of output.
-        """
+        """Check if IO is capable of output."""
         return self._is_output
 
     @property
     def state(self):
-        """
-        Current state of the Digital Input/Output.
-        """
+        """Return current state of the Digital Input/Output."""
         return self._state
 
     @state.setter
     def state(self, value):
         """
-        Control the state of the Digital Output. (is_output must be True)
+        Control the state of the Digital Output (is_output must be True).
 
         @type value: bool
         @param value: new state to output {True, False}
@@ -154,9 +149,14 @@ class DigitalIO(object):
                         If 0, just command once and return. [0]
         """
         if not self._is_output:
-            raise IOError(errno.EACCES, f'Component is not an output [{self._component_type}: {self._id}]')
+            raise IOError(
+                errno.EACCES,
+                f'Component is not an output [{self._component_type}: {self._id}]',
+            )
         if self._pub_output is None:
-            self._pub_output = self._node.create_publisher(DigitalOutputCommand, self._command_topic, self._qos)
+            self._pub_output = self._node.create_publisher(
+                DigitalOutputCommand, self._command_topic, self._qos
+            )
         cmd = DigitalOutputCommand()
         cmd.name = self._id
         cmd.value = value

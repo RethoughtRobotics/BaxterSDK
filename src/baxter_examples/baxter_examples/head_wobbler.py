@@ -32,52 +32,45 @@ from __future__ import print_function
 import argparse
 import random
 
+import baxter_interface
 import rclpy
 from rclpy.node import Node
 from rclpy.task import Future
 
-import baxter_interface
-
 
 class Wobbler(object):
+
     def __init__(self, node: Node):
-        """
-        'Wobbles' the head
-        """
+        """Initialize the wobbler example."""
         self._done = False
         self._node = node
         self._head = baxter_interface.Head(self._node)
 
         # verify robot is enabled
-        print('Getting robot state... ')
+        self._node.get_logger().info('Getting robot state... ')
         self._rs = baxter_interface.RobotEnable(self._node)
         self._init_state = self._rs.state().enabled
-        print('Enabling robot... ')
+        self._node.get_logger().info('Enabling robot... ')
         self._rs.enable(self._node)
-        print('Running. Ctrl-c to quit')
+        self._node.get_logger().info('Running. Ctrl-c to quit')
 
     def clean_shutdown(self):
-        """
-        Exits example cleanly by moving head to neutral position and
-        disabling the robot
-        """
-        print('\nExiting example...')
+        """Move the head to neutral and disable the robot on exit."""
+        self._node.get_logger().info('Exiting example...')
         try:
             self.set_neutral()
         except BaseException:
             pass
         if self._rs.state().enabled:
-            print('Disabling robot...')
+            self._node.get_logger().info('Disabling robot...')
             self._rs.disable(self._node)
 
     def set_neutral(self):
-        """
-        Sets the head back into a neutral pose
-        """
+        """Move the head back to neutral pose."""
         self._head.set_pan(0.0, timeout=0)
 
     def wobble(self):
-        """Perform timer-driven head wobbling for 10 ROS seconds via rclpy.spin_until_future_complete."""
+        """Perform timer-driven head wobbling for 10 ROS seconds via spin_until_future_complete."""
         self.set_neutral()
         self._head.command_nod()
         target = [random.uniform(-1.5, 1.5)]
@@ -107,7 +100,8 @@ class Wobbler(object):
 
 
 def main():
-    """RSDK Head Example: Wobbler
+    """
+    Wobble and nod Baxter's head using baxter_interface.Head.
 
     Nods the head and pans side-to-side towards random angles.
     Demonstrates the use of the baxter_interface.Head class.
@@ -116,19 +110,18 @@ def main():
     parser = argparse.ArgumentParser(formatter_class=arg_fmt, description=main.__doc__)
     parser.parse_args()
 
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_head_wobbler')
 
     wobbler = Wobbler(node)
-    print('Wobbling... ')
+    node.get_logger().info('Wobbling... ')
     try:
         wobbler.wobble()
     finally:
         wobbler.clean_shutdown()
+        node.get_logger().info('Done.')
         node.destroy_node()
         rclpy.try_shutdown()
-    print('Done.')
 
 
 if __name__ == '__main__':

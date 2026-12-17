@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from baxter_core_msgs.msg import AnalogIOState
-
 from baxter_interface.analog_io import AnalogIO
 
 COMPONENT_ID = 'test_id'
@@ -21,7 +20,7 @@ def _make_state_msg(value, is_input_only):
 
 
 def _make_node():
-    """Returns (mock_node, trigger_callback) where trigger_callback(msg) fires _on_io_state."""
+    """Return (mock_node, trigger_callback) that fires _on_io_state."""
     node = MagicMock()
     captured = {}
 
@@ -38,6 +37,7 @@ def _make_node():
 
 
 class TestAnalogIO(unittest.TestCase):
+
     def _make_io(self, node, trigger, value=0, is_input_only=True):
         """Construct AnalogIO, firing the state callback inside wait_for."""
         with patch('baxter_dataflow.wait_for') as mock_wait:

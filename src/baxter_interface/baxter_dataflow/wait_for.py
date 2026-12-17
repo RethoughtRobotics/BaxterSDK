@@ -34,16 +34,19 @@ from rclpy.task import Future
 
 
 def sleep_ros(node, seconds: float, callback_group=None) -> None:
-    """Sleep `seconds` on the node's ROS clock without deadlocking unspun or active executors.
+    """
+    Sleep `seconds` on the node's ROS clock without deadlocking executors.
 
-    When `node` is not attached to an executor, uses `rclpy.spin_until_future_complete` with a
-    one-shot ROS timer; when already spinning on an executor (e.g. a `MultiThreadedExecutor` inside an
-    action server callback), uses a one-shot timer on `callback_group` waking a `threading.Event`.
+    When `node` is not attached to an executor, uses
+    `rclpy.spin_until_future_complete` with a one-shot ROS timer; when already
+    spinning on an executor (e.g. a `MultiThreadedExecutor` inside an action
+    server callback), uses a one-shot timer on `callback_group` waking a
+    `threading.Event`.
     """
     if seconds <= 0.0 or not rclpy.ok():
         return
     if getattr(node, 'executor', None) is None:
-        done = Future()
+        done: Future = Future()
         timer = node.create_timer(
             seconds,
             lambda: None if done.done() else done.set_result(None),
@@ -63,21 +66,29 @@ def sleep_ros(node, seconds: float, callback_group=None) -> None:
         node.destroy_timer(timer)
 
 
-def wait_for(node, test, timeout=1.0, raise_on_error=True, rate=100, timeout_msg='timeout expired', body=None):
+def wait_for(
+    node,
+    test,
+    timeout=1.0,
+    raise_on_error=True,
+    rate=100,
+    timeout_msg='timeout expired',
+    body=None,
+):
     """
-    Waits until some condition evaluates to true.
+    Wait until some condition evaluates to true.
 
     @param test: zero param function to be evaluated
     @param timeout: max amount of time to wait. negative/inf for indefinitely
     @param raise_on_error: raise or just return False
     @param rate: the rate at which to check
-    @param timout_msg: message to supply to the timeout exception
+    @param timeout_msg: message to supply to the timeout exception
     @param body: optional function to execute while waiting
     """
     interval = 1.0 / rate
     notimeout = (timeout < 0.0) or timeout == float('inf')
-    # Time, not iterations: spin_once returns as soon as any message is pending, so with busy topics
-    # an iteration takes far less than `interval` (homing gave up after 2.3 of 15 s).
+    # Time, not iterations: spin_once returns immediately on any message,
+    # so busy topics otherwise finish early (homing gave up after 2.3 s).
     deadline = None if notimeout else time.monotonic() + timeout
     while not test():
         if not rclpy.ok():
@@ -91,7 +102,7 @@ def wait_for(node, test, timeout=1.0, raise_on_error=True, rate=100, timeout_msg
             return False
         if callable(body):
             body()
-        # One step per interval, handling every message that arrives in it, so body() runs at `rate`
+        # One step per interval, draining pending messages so body() runs at `rate`
         tick_end = time.monotonic() + interval
         while (remaining := tick_end - time.monotonic()) > 0:
             rclpy.spin_once(node, timeout_sec=remaining)

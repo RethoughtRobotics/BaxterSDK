@@ -25,6 +25,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-from .signals import Signal as Signal
-from .wait_for import sleep_ros as sleep_ros
-from .wait_for import wait_for as wait_for
+from .signals import Signal
+from .wait_for import sleep_ros, wait_for
+
+__all__ = ['Signal', 'sleep_ros', 'wait_for']

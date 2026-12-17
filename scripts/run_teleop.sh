@@ -269,7 +269,7 @@ fi
 if ! pgrep -f "[b]axter_mujoco.cameras" >/dev/null && ! pgrep -f "[b]axter_interface/lib/baxter_interface/cameras" >/dev/null && ! pgrep -f "[r]os2.*baxter_interface.*cameras" >/dev/null; then
     WRIST_CAM_LOG="${XDG_RUNTIME_DIR:-/tmp}/baxter_teleop/cameras.log"
     mkdir -p "$(dirname "$WRIST_CAM_LOG")"
-    setsid bash -c "source '${SCRIPT_DIR}/env.sh' && exec ros2 launch baxter_interface cameras.launch.py" \
+    setsid bash -c "source '${SCRIPT_DIR}/env.sh' && exec ros2 launch baxter_interface cameras.launch.xml" \
         > "$WRIST_CAM_LOG" 2>&1 < /dev/null &
     echo "wrist camera processing starting (log: ${WRIST_CAM_LOG})"
 fi

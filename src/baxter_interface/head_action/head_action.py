@@ -25,14 +25,15 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Head Action Server
-"""
+"""Baxter RSDK Head Action Server."""
 
-import threading
 from math import fabs
+import threading
 
 from baxter_core_msgs.msg import HeadPanCommand
+import baxter_dataflow
+import baxter_interface
+from baxter_interface import settings
 from control_msgs.action import SingleJointPosition
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
 import rclpy
@@ -40,12 +41,9 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 
-import baxter_dataflow
-import baxter_interface
-from baxter_interface import settings
-
 
 class HeadActionServer(object):
+
     def __init__(self, node: Node):
         self._node = node
         self._param_lock = threading.Lock()
@@ -90,7 +88,9 @@ class HeadActionServer(object):
             5.0,
             ParameterDescriptor(
                 description='Head action timeout in seconds (<0 disables timeout)',
-                floating_point_range=[FloatingPointRange(from_value=-1.0, to_value=120.0, step=0.0)],
+                floating_point_range=[
+                    FloatingPointRange(from_value=-1.0, to_value=120.0, step=0.0)
+                ],
             ),
         )
         params['head_goal'] = _param(
@@ -98,7 +98,9 @@ class HeadActionServer(object):
             settings.HEAD_PAN_ANGLE_TOLERANCE,
             ParameterDescriptor(
                 description='Head pan goal tolerance in radians',
-                floating_point_range=[FloatingPointRange(from_value=0.001, to_value=1.0, step=0.0)],
+                floating_point_range=[
+                    FloatingPointRange(from_value=0.001, to_value=1.0, step=0.0)
+                ],
             ),
         )
         return params
@@ -137,10 +139,14 @@ class HeadActionServer(object):
             def now_from_start(start):
                 return self._node.get_clock().now().nanoseconds * 1e-9 - start
 
-            while (now_from_start(start_time) < self._timeout or self._timeout < 0.0) and rclpy.ok():
+            while (
+                now_from_start(start_time) < self._timeout or self._timeout < 0.0
+            ) and rclpy.ok():
                 _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
                 if goal_handle.is_cancel_requested:
-                    self._node.get_logger().info('%s: Head Action Preempted' % (self._action_name,))
+                    self._node.get_logger().info(
+                        '%s: Head Action Preempted' % (self._action_name,)
+                    )
                     goal_handle.canceled()
                     return result
                 self._update_feedback(goal_handle)
@@ -148,12 +154,16 @@ class HeadActionServer(object):
                     goal_handle.succeed()
                     return result
                 self._command_head(position, velocity)
-                _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
+                _remaining = _period - (
+                    self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start
+                )
                 if _remaining > 0.0:
                     baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
 
             if rclpy.ok():
-                self._node.get_logger().error('%s: Head Command Not Achieved in Allotted Time' % (self._action_name,))
+                self._node.get_logger().error(
+                    '%s: Head Command Not Achieved in Allotted Time' % (self._action_name,)
+                )
             self._update_feedback(goal_handle)
             goal_handle.abort()
             return result

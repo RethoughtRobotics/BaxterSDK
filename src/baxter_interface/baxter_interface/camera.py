@@ -27,7 +27,8 @@
 
 import errno
 
-import rclpy
+from typing import Any
+
 from baxter_core_msgs.msg import (
     CameraControl,
     CameraSettings,
@@ -37,14 +38,13 @@ from baxter_core_msgs.srv import (
     ListCameras,
     OpenCamera,
 )
+import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 
 
 class CameraController(object):
-    """
-    Interface class for controlling camera settings on the Baxter robot.
-    """
+    """Interface class for controlling camera settings on the Baxter robot."""
 
     # Valid resolutions
     MODES = [
@@ -62,27 +62,29 @@ class CameraController(object):
 
     def __init__(self, node: Node, name: str):
         """
-        Constructor.
+        Initialize a CameraController interface.
 
-        @param name: camera identifier.  You can get a list of valid
-                     identifiers by calling the ROS service /cameras/list.
-
-                     Expected names are right_hand_camera, left_hand_camera
-                     and head_camera.  However if the cameras are not
-                     identified via the parameter server, they are simply
-                     indexed starting at 0.
+        @param name: camera identifier from ROS service /cameras/list.
+                     Expected names are right_hand_camera, left_hand_camera,
+                     and head_camera.
         """
         self._id = name
         self._node = node
         self._cb_group = MutuallyExclusiveCallbackGroup()
 
-        list_svc = self._node.create_client(ListCameras, '/cameras/list', callback_group=self._cb_group)
+        list_svc: Any = self._node.create_client(
+            ListCameras, '/cameras/list', callback_group=self._cb_group
+        )
         while not list_svc.wait_for_service(timeout_sec=10):
-            self._node.get_logger().warn('CameraController: Waiting for service /cameras/list to become available...')
+            self._node.get_logger().warn(
+                'CameraController: Waiting for service /cameras/list to become available...'
+            )
 
         future = list_svc.call_async(ListCameras.Request())
         rclpy.spin_until_future_complete(self._node, future)
-        if self._id not in future.result().cameras:
+        list_resp = future.result()
+        assert list_resp is not None
+        if self._id not in list_resp.cameras:
             raise AttributeError(
                 (
                     "Cannot locate a service for camera name '{0}'. "
@@ -90,8 +92,12 @@ class CameraController(object):
                 )
             )
 
-        self._open_svc = self._node.create_client(OpenCamera, '/cameras/open', callback_group=self._cb_group)
-        self._close_svc = self._node.create_client(CloseCamera, '/cameras/close', callback_group=self._cb_group)
+        self._open_svc: Any = self._node.create_client(
+            OpenCamera, '/cameras/open', callback_group=self._cb_group
+        )
+        self._close_svc: Any = self._node.create_client(
+            CloseCamera, '/cameras/close', callback_group=self._cb_group
+        )
 
         self._settings = CameraSettings()
         self._settings.width = 320
@@ -118,10 +124,7 @@ class CameraController(object):
 
     @property
     def resolution(self):
-        """
-        Camera resolution as a tuple.  (width, height).  Valid resolutions are
-        listed as tuples in CameraController.MODES
-        """
+        """Return width and height tuple from CameraController.MODES."""
         return (self._settings.width, self._settings.height)
 
     @resolution.setter
@@ -139,9 +142,7 @@ class CameraController(object):
 
     @property
     def fps(self):
-        """
-        Camera frames per second
-        """
+        """Return camera frames per second."""
         return self._settings.fps
 
     @fps.setter
@@ -151,17 +152,12 @@ class CameraController(object):
 
     @property
     def exposure(self):
-        """
-        Camera exposure.  If autoexposure is on, returns
-        CameraController.CONTROL_AUTO
-        """
+        """Return camera exposure or CameraController.CONTROL_AUTO."""
         return self._get_value(CameraControl.CAMERA_CONTROL_EXPOSURE, self.CONTROL_AUTO)
 
     @exposure.setter
     def exposure(self, exposure):
-        """
-        Camera Exposure.  Valid range is 0-100 or CameraController.CONTROL_AUTO
-        """
+        """Set exposure in 0-100 range or CameraController.CONTROL_AUTO."""
         exposure = int(exposure)
         if (exposure < 0 or exposure > 100) and exposure != self.CONTROL_AUTO:
             raise ValueError('Invalid exposure value')
@@ -171,16 +167,12 @@ class CameraController(object):
 
     @property
     def gain(self):
-        """
-        Camera gain.  If autogain is on, returns CameraController.CONTROL_AUTO
-        """
+        """Return camera gain or CameraController.CONTROL_AUTO."""
         return self._get_value(CameraControl.CAMERA_CONTROL_GAIN, self.CONTROL_AUTO)
 
     @gain.setter
     def gain(self, gain):
-        """
-        Camera gain.  Range is 0-79 or CameraController.CONTROL_AUTO
-        """
+        """Set gain in 0-79 range or CameraController.CONTROL_AUTO."""
         gain = int(gain)
         if (gain < 0 or gain > 79) and gain != self.CONTROL_AUTO:
             raise ValueError('Invalid gain value')
@@ -190,17 +182,12 @@ class CameraController(object):
 
     @property
     def white_balance_red(self):
-        """
-        White balance red.  If autocontrol is on, returns
-        CameraController.CONTROL_AUTO
-        """
+        """Return white balance red or CameraController.CONTROL_AUTO."""
         return self._get_value(CameraControl.CAMERA_CONTROL_WHITE_BALANCE_R, self.CONTROL_AUTO)
 
     @white_balance_red.setter
     def white_balance_red(self, value):
-        """
-        White balance red.  Range is 0-4095 or CameraController.CONTROL_AUTO
-        """
+        """Set white balance red (0-4095 or CameraController.CONTROL_AUTO)."""
         value = int(value)
         if (value < 0 or value > 4095) and value != self.CONTROL_AUTO:
             raise ValueError('Invalid white balance value')
@@ -210,17 +197,12 @@ class CameraController(object):
 
     @property
     def white_balance_green(self):
-        """
-        White balance green.  If autocontrol is on, returns
-        CameraController.CONTROL_AUTO
-        """
+        """Return white balance green or CameraController.CONTROL_AUTO."""
         return self._get_value(CameraControl.CAMERA_CONTROL_WHITE_BALANCE_G, self.CONTROL_AUTO)
 
     @white_balance_green.setter
     def white_balance_green(self, value):
-        """
-        White balance green.  Range is 0-4095 or CameraController.CONTROL_AUTO
-        """
+        """Set white balance green (0-4095 or CameraController.CONTROL_AUTO)."""
         value = int(value)
         if (value < 0 or value > 4095) and value != self.CONTROL_AUTO:
             raise ValueError('Invalid white balance value')
@@ -230,17 +212,12 @@ class CameraController(object):
 
     @property
     def white_balance_blue(self):
-        """
-        White balance blue.  If autocontrol is on, returns
-        CameraController.CONTROL_AUTO
-        """
+        """Return white balance blue or CameraController.CONTROL_AUTO."""
         return self._get_value(CameraControl.CAMERA_CONTROL_WHITE_BALANCE_B, self.CONTROL_AUTO)
 
     @white_balance_blue.setter
     def white_balance_blue(self, value):
-        """
-        White balance blue.  Range is 0-4095 or CameraController.CONTROL_AUTO
-        """
+        """Set white balance blue (0-4095 or CameraController.CONTROL_AUTO)."""
         value = int(value)
         if (value < 0 or value > 4095) and value != self.CONTROL_AUTO:
             raise ValueError('Invalid white balance value')
@@ -250,20 +227,25 @@ class CameraController(object):
 
     @property
     def window(self):
-        """
-        Camera windowing, returns a tuple, (x, y)
-        """
+        """Return camera windowing as (x, y)."""
         x = self._get_value(CameraControl.CAMERA_CONTROL_WINDOW_X, self.CONTROL_AUTO)
         if x == self.CONTROL_AUTO:
-            return tuple(map(lambda x: x / 2, self.resolution)) if self.half_resolution else self.resolution
+            if self.half_resolution:
+                return tuple(val / 2 for val in self.resolution)
+            return self.resolution
         else:
-            return (x, self._get_value(CameraControl.CAMERA_CONTROL_WINDOW_Y, self.CONTROL_AUTO))
+            return (
+                x,
+                self._get_value(CameraControl.CAMERA_CONTROL_WINDOW_Y, self.CONTROL_AUTO),
+            )
 
     @window.setter
     def window(self, win):
         """
-        Set camera window.  The max size is a function of the current camera
-        resolution and if half_resolution is enabled or not.
+        Set camera window.
+
+        The max size is a function of the current camera resolution and
+        whether half_resolution is enabled.
         """
         x, y = tuple(win)
         cur_x, cur_y = self.resolution
@@ -286,9 +268,7 @@ class CameraController(object):
 
     @property
     def flip(self):
-        """
-        Camera flip. Returns True if flip is enabled on the camera.
-        """
+        """Return True if camera flip is enabled."""
         return self._get_value(CameraControl.CAMERA_CONTROL_FLIP, False)
 
     @flip.setter
@@ -298,9 +278,7 @@ class CameraController(object):
 
     @property
     def mirror(self):
-        """
-        Camera mirror. Returns True if mirror is enabled on the camera.
-        """
+        """Return True if camera mirror is enabled."""
         return self._get_value(CameraControl.CAMERA_CONTROL_MIRROR, False)
 
     @mirror.setter
@@ -310,9 +288,7 @@ class CameraController(object):
 
     @property
     def half_resolution(self):
-        """
-        Return True if binning/half resolution is enabled on the camera.
-        """
+        """Return True if binning/half resolution is enabled on the camera."""
         return self._get_value(CameraControl.CAMERA_CONTROL_RESOLUTION_HALF, False)
 
     @half_resolution.setter
@@ -320,10 +296,8 @@ class CameraController(object):
         self._set_control_value(CameraControl.CAMERA_CONTROL_RESOLUTION_HALF, int(value != 0))
         self._reload()
 
-    def open(self):
-        """
-        Open the camera currently under control.
-        """
+    def open(self):  # noqa: A003
+        """Open the camera currently under control."""
         if self._id == 'head_camera':
             self._set_control_value(CameraControl.CAMERA_CONTROL_FLIP, True)
             self._set_control_value(CameraControl.CAMERA_CONTROL_MIRROR, True)
@@ -339,9 +313,7 @@ class CameraController(object):
         self._open = True
 
     def close(self):
-        """
-        Close, if necessary the camera.
-        """
+        """Close the camera if necessary."""
         req = CloseCamera.Request()
         req.name = self._id
         future = self._close_svc.call_async(req)

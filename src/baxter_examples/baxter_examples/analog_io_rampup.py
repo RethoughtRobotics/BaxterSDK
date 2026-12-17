@@ -31,45 +31,43 @@ import argparse
 import sys
 import time
 
+import baxter_interface as baxter
 import rclpy
 from rclpy.node import Node
 
-import baxter_interface as baxter
-
 
 def test_interface(node: Node, io_component='torso_fan'):
-    """Ramps an Analog component from 0 to 100, then back down to 0."""
-    node.get_logger().info(f'Ramping output of Analog IO component: {io_component}')
+    """Ramp an Analog component from 0 to 100, then back down to 0."""
+    logger = node.get_logger()
+    logger.info(f'Ramping output of Analog IO component: {io_component}')
 
     b = baxter.AnalogIO(node, io_component)
 
     # start: 0.0
-    print(b.state())
+    logger.info(str(b.state()))
 
     # ramp up
     for i in range(0, 101, 10):
         b.set_output(i)
-        print(i)
+        logger.info(str(i))
         time.sleep(0.5)
     # max: 100.0
-    print(b.state())
+    logger.info(str(b.state()))
 
     # ramp down
     for i in range(100, -1, -10):
         b.set_output(i)
-        print(i)
+        logger.info(str(i))
         time.sleep(0.5)
     # (fans off)
     b.set_output(0)
 
 
 def main():
-    """RSDK Analog IO Example: Ramp
+    """
+    Ramp Analog IO output up and down.
 
-    Ramps the output of an AnalogIO component from 0 to 100,
-    and then back down again. Demonstrates the use of the
-    baxter_interface.AnalogIO class.
-
+    Demonstrates the use of baxter_interface.AnalogIO.
     Run this example and listen to the fan as output changes.
     """
     epilog = """
@@ -86,7 +84,9 @@ Baxter AnalogIO
       $ ros2 topic echo /robot/analog_io_states/names --once
     """
     arg_fmt = argparse.RawDescriptionHelpFormatter
-    parser = argparse.ArgumentParser(formatter_class=arg_fmt, description=main.__doc__, epilog=epilog)
+    parser = argparse.ArgumentParser(
+        formatter_class=arg_fmt, description=main.__doc__, epilog=epilog
+    )
     parser.add_argument(
         '-c',
         '--component',

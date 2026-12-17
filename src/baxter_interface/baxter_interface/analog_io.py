@@ -27,19 +27,18 @@
 
 import errno
 
-import baxter_dataflow
 from baxter_core_msgs.msg import (
     AnalogIOState,
     AnalogOutputCommand,
 )
+import baxter_dataflow
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 
 class AnalogIO(object):
     """
-    Interface class for a simple Analog Input and/or Output on the
-    Baxter robot.
+    Interface class for a simple Analog Input/Output on the Baxter robot.
 
     Input
       - read input state
@@ -50,7 +49,7 @@ class AnalogIO(object):
 
     def __init__(self, node: Node, component_id: str):
         """
-        Constructor.
+        Initialize an AnalogIO component interface.
 
         @param component_id: unique id of analog component
         """
@@ -59,7 +58,7 @@ class AnalogIO(object):
         self._component_type = 'analog_io'
         self._is_output = False
 
-        self._state = dict()
+        self._state: dict[str, int] = {}
 
         type_ns = '/robot/' + self._component_type
         topic_base = type_ns + '/' + self._id
@@ -70,7 +69,9 @@ class AnalogIO(object):
             depth=1,
         )
 
-        self._sub_state = self._node.create_subscription(AnalogIOState, topic_base + '/state', self._on_io_state, qos)
+        self._sub_state = self._node.create_subscription(
+            AnalogIOState, topic_base + '/state', self._on_io_state, qos
+        )
 
         baxter_dataflow.wait_for(
             node,
@@ -81,25 +82,21 @@ class AnalogIO(object):
 
         # check if output-capable before creating publisher
         if self._is_output:
-            self._pub_output = self._node.create_publisher(AnalogOutputCommand, type_ns + '/command', qos)
+            self._pub_output = self._node.create_publisher(
+                AnalogOutputCommand, type_ns + '/command', qos
+            )
 
     def _on_io_state(self, msg):
-        """
-        Updates the internally stored state of the Analog Input/Output.
-        """
+        """Update the internally stored state of the Analog Input/Output."""
         self._is_output = not msg.is_input_only
         self._state['value'] = msg.value
 
     def state(self):
-        """
-        Return the latest value of the Analog Input/Output.
-        """
+        """Return the latest value of the Analog Input/Output."""
         return self._state['value']
 
     def is_output(self):
-        """
-        Accessor to check if IO is capable of output.
-        """
+        """Check if IO is capable of output."""
         return self._is_output
 
     def set_output(self, value, timeout=2.0):
@@ -113,7 +110,10 @@ class AnalogIO(object):
                         If 0, just command once and return. [0]
         """
         if not self._is_output:
-            raise IOError(errno.EACCES, f'Component is not an output [{self._component_type}: {self._id}]')
+            raise IOError(
+                errno.EACCES,
+                f'Component is not an output [{self._component_type}: {self._id}]',
+            )
         cmd = AnalogOutputCommand()
         cmd.name = self._id
         cmd.value = value

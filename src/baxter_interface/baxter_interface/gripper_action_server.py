@@ -27,23 +27,21 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Gripper Action Server
-"""
+"""Baxter RSDK Gripper Action Server."""
 
 import argparse
 import sys
 
-import rclpy
 from gripper_action.gripper_action import GripperActionServer
+import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.utilities import remove_ros_args
 
 
 def start_server(gripper):
-    print('Initializing node... ')
     rclpy.init()
-    node = rclpy.create_node('rsdk_gripper_action_server%s' % ('' if gripper == 'both' else '_' + gripper,))
+    suffix = '' if gripper == 'both' else '_' + gripper
+    node = rclpy.create_node(f'rsdk_gripper_action_server{suffix}')
     log = node.get_logger()
     log.info('Initializing gripper action server...')
 
@@ -52,7 +50,6 @@ def start_server(gripper):
         GripperActionServer('left', node)
     else:
         GripperActionServer(gripper, node)
-    print('Running. Ctrl-c to quit')
 
     executor = MultiThreadedExecutor()
     executor.add_node(node)

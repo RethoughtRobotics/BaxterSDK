@@ -27,23 +27,21 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Tool to tuck/untuck Baxter's arms to/from the shipping pose
-"""
+"""Tool to tuck/untuck Baxter's arms to/from the shipping pose."""
 
 import argparse
 import time
 
-import rclpy
 from baxter_core_msgs.msg import CollisionAvoidanceState
+import baxter_interface
+import rclpy
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import remove_ros_args
 from std_msgs.msg import Bool, Empty
 
-import baxter_interface
-
 
 class Tuck(object):
+
     def __init__(self, node, tuck_cmd, arm=None):
         self._node = node
         self._done = False
@@ -85,11 +83,17 @@ class Tuck(object):
 
         # Strict QoS to push through ros1_bridge at high frequency
         # depth=1 prevents the bridge from batching Empty messages
-        bridge_qos = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1)
+        bridge_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1
+        )
 
         self._disable_pub = {
-            'left': self._node.create_publisher(Empty, 'robot/limb/left/suppress_collision_avoidance', bridge_qos),
-            'right': self._node.create_publisher(Empty, 'robot/limb/right/suppress_collision_avoidance', bridge_qos),
+            'left': self._node.create_publisher(
+                Empty, 'robot/limb/left/suppress_collision_avoidance', bridge_qos
+            ),
+            'right': self._node.create_publisher(
+                Empty, 'robot/limb/right/suppress_collision_avoidance', bridge_qos
+            ),
         }
         self._rs = baxter_interface.RobotEnable(self._node)
         self._enable_pub = self._node.create_publisher(Bool, 'robot/set_super_enable', bridge_qos)
@@ -116,7 +120,9 @@ class Tuck(object):
             else:
                 self._arm_state['tuck'][limb] = 'none'
 
-            self._arm_state['flipped'][limb] = self._arms[limb].joint_angle(limb + '_s1') <= self._peak_angle
+            self._arm_state['flipped'][limb] = (
+                self._arms[limb].joint_angle(limb + '_s1') <= self._peak_angle
+            )
 
     def _enforce_rate(self, start_time):
         elapsed = time.time() - start_time
@@ -138,7 +144,8 @@ class Tuck(object):
             loop_start = time.time()
             if loop_start > deadline:
                 self._node.get_logger().warn(
-                    f'Head did not reach neutral (pan {head.pan():.2f} rad); continuing without it'
+                    f'Head did not reach neutral (pan {head.pan():.2f} rad); '
+                    'continuing without it'
                 )
                 break
             rclpy.spin_once(self._node, timeout_sec=0.005)
@@ -165,7 +172,10 @@ class Tuck(object):
             if disabled[limb]:
                 self._disable_pub[limb].publish(Empty())
 
-        while any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items()) and rclpy.ok():
+        while (
+            any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
+            and rclpy.ok()
+        ):
             loop_start = time.time()
 
             rclpy.spin_once(self._node, timeout_sec=0.005)
@@ -177,8 +187,11 @@ class Tuck(object):
                 if disabled[limb]:
                     self._disable_pub[limb].publish(Empty())
                 if limb in tuck:
-                    joint_names = [limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']]
-                    self._arms[limb].set_joint_positions(dict(zip(joint_names, self._joint_moves[tuck[limb]][limb])))
+                    joint_names = [
+                        limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']
+                    ]
+                    cmd = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
+                    self._arms[limb].set_joint_positions(cmd)
 
             self._check_arm_state()
             self._enforce_rate(loop_start)
@@ -200,12 +213,13 @@ class Tuck(object):
                 self._node.get_logger().info('Tucking: One or more arms not Tucked.')
                 any_flipped = not all(self._arm_state['flipped'][limb] for limb in self._limbs)
                 if any_flipped:
+                    mode = 'on' if any_flipped else 'off'
                     self._node.get_logger().info(
-                        f'Moving to neutral start position with collision {"on" if any_flipped else "off"}.'
+                        f'Moving to neutral start position with collision {mode}.'
                     )
 
                 self._check_arm_state()
-                actions = dict()
+                actions = {}
                 disabled = {'left': True, 'right': True}
                 for limb in self._limbs:
                     if not self._arm_state['flipped'][limb]:
@@ -223,7 +237,8 @@ class Tuck(object):
         else:
             if any(self._arm_state['flipped'][limb] for limb in self._limbs):
                 self._node.get_logger().info(
-                    'Untucking: One or more arms Tucked; Disabling Collision Avoidance and untucking.'
+                    'Untucking: One or more arms Tucked; '
+                    'Disabling Collision Avoidance and untucking.'
                 )
                 self._check_arm_state()
                 suppress = {limb: self._arm_state['flipped'][limb] for limb in self._limbs}
@@ -232,7 +247,9 @@ class Tuck(object):
                 self._done = True
                 return
             else:
-                self._node.get_logger().info('Untucking: Arms already Untucked; Moving to neutral position.')
+                self._node.get_logger().info(
+                    'Untucking: Arms already Untucked; Moving to neutral position.'
+                )
                 self._check_arm_state()
                 suppress = {limb: self._arm_state['flipped'][limb] for limb in self._limbs}
                 actions = {limb: 'untuck' for limb in self._limbs}
@@ -284,7 +301,9 @@ def main(args=None):
 
     node = rclpy.create_node('rsdk_tuck_arms')
     node.get_logger().info('Initializing node... ')
-    node.get_logger().info('%sucking %s' % ('T' if tuck else 'Unt', 'both arms' if arm == 'both' else f'{arm} arm'))
+    prefix = 'T' if tuck else 'Unt'
+    target = 'both arms' if arm == 'both' else f'{arm} arm'
+    node.get_logger().info(f'{prefix}ucking {target}')
 
     tucker = Tuck(node, tuck, None if arm == 'both' else arm)
 

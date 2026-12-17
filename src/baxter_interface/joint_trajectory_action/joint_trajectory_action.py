@@ -25,39 +25,35 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Baxter RSDK Joint Trajectory Action Server
-"""
+"""Baxter RSDK Joint Trajectory Action Server."""
 
 import bisect
+from copy import deepcopy
 import math
 import operator
 import threading
-from copy import deepcopy
 
 import baxter_control
 import baxter_dataflow
-import numpy as np
-import rclpy
+import baxter_interface
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
+import numpy as np
 from rcl_interfaces.msg import SetParametersResult
+import rclpy
 from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from std_msgs.msg import (
-    UInt16,
-)
-from trajectory_msgs.msg import (
-    JointTrajectoryPoint,
-)
-
-import baxter_interface
+from std_msgs.msg import UInt16
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 from . import bezier, minjerk
 
 
 class JointTrajectoryActionServer(object):
-    def __init__(self, limb, node=None, rate=100.0, mode='position_w_id', interpolation='bezier'):
+
+    def __init__(
+        self, limb, node=None, rate=100.0, mode='position_w_id', interpolation='bezier'
+    ):
         self._node = node
         self._param_lock = threading.Lock()
         self._dyn = self._load_params(node)
@@ -90,14 +86,14 @@ class JointTrajectoryActionServer(object):
         # reconfigure
         self._control_rate = rate  # Hz
         self._control_joints = []
-        self._pid_gains = {'kp': dict(), 'ki': dict(), 'kd': dict()}
+        self._pid_gains = {'kp': {}, 'ki': {}, 'kd': {}}
         self._goal_time = 0.0
         self._stopped_velocity = 0.0
-        self._goal_error = dict()
-        self._path_thresh = dict()
+        self._goal_error = {}
+        self._path_thresh = {}
 
         # Create our PID controllers
-        self._pid = dict()
+        self._pid = {}
         for joint in self._limb.joint_names():
             self._pid[joint] = baxter_control.PID()
 
@@ -105,12 +101,16 @@ class JointTrajectoryActionServer(object):
         self._coeff = [None] * len(self._limb.joint_names())
 
         # Set joint state publishing to specified control rate
-        self._pub_rate = self._node.create_publisher(UInt16, '/robot/joint_state_publish_rate', 10)
+        self._pub_rate = self._node.create_publisher(
+            UInt16, '/robot/joint_state_publish_rate', 10
+        )
         msg = UInt16()
         msg.data = int(self._control_rate)
         self._pub_rate.publish(msg)
 
-        self._pub_ff_cmd = self._node.create_publisher(JointTrajectoryPoint, self._ns + '/inverse_dynamics_command', 1)
+        self._pub_ff_cmd = self._node.create_publisher(
+            JointTrajectoryPoint, self._ns + '/inverse_dynamics_command', 1
+        )
 
         def _on_set_parameters(params):
             with self._param_lock:
@@ -253,11 +253,14 @@ class JointTrajectoryActionServer(object):
         fdbk = FollowJointTrajectory.Feedback()
         fdbk.joint_names = jnt_names
         fdbk.desired = cmd_point
-        fdbk.desired.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        t = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        fdbk.desired.time_from_start = t
         fdbk.actual.positions = self._get_current_position(jnt_names)
-        fdbk.actual.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
-        fdbk.error.positions = list(map(operator.sub, fdbk.desired.positions, fdbk.actual.positions))
-        fdbk.error.time_from_start = Duration(sec=int(cur_time), nanosec=int((cur_time % 1) * 1e9))
+        fdbk.actual.time_from_start = t
+        fdbk.error.positions = list(
+            map(operator.sub, fdbk.desired.positions, fdbk.actual.positions)
+        )
+        fdbk.error.time_from_start = t
         goal_handle.publish_feedback(fdbk)
 
     def _reorder_joints_ff_cmd(self, joint_names, point):
@@ -278,7 +281,8 @@ class JointTrajectoryActionServer(object):
         return pnt
 
     def _command_stop(self, joint_names, joint_angles, start_time, dimensions_dict):
-        """Send one final position command.
+        """
+        Send one final position command.
 
         In ROS1 this was a holding while-loop, but in ROS2 the action
         result is only sent when the execute callback returns, so we
@@ -300,21 +304,28 @@ class JointTrajectoryActionServer(object):
                 if dimensions_dict['accelerations']:
                     pnt.accelerations = [0.0] * len(joint_names)
                 elapsed = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
-                pnt.time_from_start = Duration(sec=int(elapsed), nanosec=int((elapsed % 1) * 1e9))
+                pnt.time_from_start = Duration(
+                    sec=int(elapsed), nanosec=int((elapsed % 1) * 1e9)
+                )
                 ff_pnt = self._reorder_joints_ff_cmd(joint_names, pnt)
                 self._pub_ff_cmd.publish(ff_pnt)
 
-    def _command_joints(self, joint_names, point, start_time, dimensions_dict, goal_handle, result):
+    def _command_joints(
+        self, joint_names, point, start_time, dimensions_dict, goal_handle, result
+    ):
         if goal_handle.is_cancel_requested or not self.robot_is_enabled():
             self._node.get_logger().info('%s: Trajectory Preempted' % (self._action_name,))
             goal_handle.canceled()
-            self._command_stop(joint_names, self._limb.joint_angles(), start_time, dimensions_dict)
+            self._command_stop(
+                joint_names, self._limb.joint_angles(), start_time, dimensions_dict
+            )
             return False
         velocities = []
         deltas = self._get_current_error(joint_names, point.positions)
         for delta in deltas:
             if (
-                math.fabs(delta[1]) >= self._path_thresh[delta[0]] and self._path_thresh[delta[0]] >= 0.0
+                math.fabs(delta[1]) >= self._path_thresh[delta[0]]
+                and self._path_thresh[delta[0]] >= 0.0
             ) or not self.robot_is_enabled():
                 self._node.get_logger().error(
                     '%s: Exceeded Error Threshold on %s: %s'
@@ -326,10 +337,14 @@ class JointTrajectoryActionServer(object):
                 )
                 result.error_code = result.PATH_TOLERANCE_VIOLATED
                 goal_handle.abort()
-                self._command_stop(joint_names, self._limb.joint_angles(), start_time, dimensions_dict)
+                self._command_stop(
+                    joint_names, self._limb.joint_angles(), start_time, dimensions_dict
+                )
                 return False
             if self._mode == 'velocity':
-                velocities.append(self._pid[delta[0]].compute_output(delta[1], 1.0 / self._control_rate))
+                velocities.append(
+                    self._pid[delta[0]].compute_output(delta[1], 1.0 / self._control_rate)
+                )
         if (self._mode == 'position' or self._mode == 'position_w_id') and self._alive:
             cmd = dict(zip(joint_names, point.positions))
             raw_pos_mode = self._mode == 'position_w_id'
@@ -373,7 +388,7 @@ class JointTrajectoryActionServer(object):
         for jnt in range(num_joints):
             traj_array = np.zeros(shape=(len(trajectory_points), num_traj_dim))
             for idx, point in enumerate(trajectory_points):
-                current_point = list()
+                current_point = []
                 current_point.append(point.positions[jnt])
                 if dimensions_dict['velocities']:
                     current_point.append(point.velocities[jnt])
@@ -384,7 +399,9 @@ class JointTrajectoryActionServer(object):
             b_matrix[jnt, :, :, :] = bezier.bezier_coefficients(traj_array, d_pts)
         return b_matrix
 
-    def _compute_bezier_with_velocity_coeff(self, joint_names, trajectory_points, dimensions_dict):
+    def _compute_bezier_with_velocity_coeff(
+        self, joint_names, trajectory_points, dimensions_dict
+    ):
         # Compute Full Bezier Curve
         num_joints = len(joint_names)
         num_traj_pts = len(trajectory_points)
@@ -394,7 +411,7 @@ class JointTrajectoryActionServer(object):
         for jnt in range(num_joints):
             traj_array = np.zeros(shape=(len(trajectory_points), num_traj_dim))
             for idx, point in enumerate(trajectory_points):
-                current_point = list()
+                current_point = []
                 current_point.append(point.positions[jnt])
                 if dimensions_dict['velocities']:
                     current_point.append(point.velocities[jnt])
@@ -425,7 +442,9 @@ class JointTrajectoryActionServer(object):
                 pnt.accelerations[jnt] = m_point[-1]
         return pnt
 
-    def _compute_minjerk_coeff(self, joint_names, trajectory_points, point_duration, dimensions_dict):
+    def _compute_minjerk_coeff(
+        self, joint_names, trajectory_points, point_duration, dimensions_dict
+    ):
         # Compute Full Minimum Jerk Curve
         num_joints = len(joint_names)
         num_traj_pts = len(trajectory_points)
@@ -435,7 +454,7 @@ class JointTrajectoryActionServer(object):
         for jnt in range(num_joints):
             traj_array = np.zeros(shape=(len(trajectory_points), num_traj_dim))
             for idx, point in enumerate(trajectory_points):
-                current_point = list()
+                current_point = []
                 current_point.append(point.positions[jnt])
                 if dimensions_dict['velocities']:
                     current_point.append(point.velocities[jnt])
@@ -448,11 +467,19 @@ class JointTrajectoryActionServer(object):
     def _determine_dimensions(self, trajectory_points):
         # Determine dimensions supplied
         position_flag = True
-        velocity_flag = len(trajectory_points[0].velocities) != 0 and len(trajectory_points[-1].velocities) != 0
-        acceleration_flag = (
-            len(trajectory_points[0].accelerations) != 0 and len(trajectory_points[-1].accelerations) != 0
+        velocity_flag = (
+            len(trajectory_points[0].velocities) != 0
+            and len(trajectory_points[-1].velocities) != 0
         )
-        return {'positions': position_flag, 'velocities': velocity_flag, 'accelerations': acceleration_flag}
+        acceleration_flag = (
+            len(trajectory_points[0].accelerations) != 0
+            and len(trajectory_points[-1].accelerations) != 0
+        )
+        return {
+            'positions': position_flag,
+            'velocities': velocity_flag,
+            'accelerations': acceleration_flag,
+        }
 
     def _on_trajectory_action(self, goal_handle):
         with self._goal_lock:
@@ -470,7 +497,9 @@ class JointTrajectoryActionServer(object):
             self._node.get_logger().error('%s: Empty Trajectory' % (self._action_name,))
             goal_handle.abort()
             return result
-        self._node.get_logger().info('%s: Executing requested joint trajectory' % (self._action_name,))
+        self._node.get_logger().info(
+            '%s: Executing requested joint trajectory' % (self._action_name,)
+        )
 
         dimensions_dict = self._determine_dimensions(trajectory_points)
 
@@ -480,7 +509,9 @@ class JointTrajectoryActionServer(object):
             if dimensions_dict['velocities']:
                 first_trajectory_point.velocities = deepcopy(trajectory_points[0].velocities)
             if dimensions_dict['accelerations']:
-                first_trajectory_point.accelerations = deepcopy(trajectory_points[0].accelerations)
+                first_trajectory_point.accelerations = deepcopy(
+                    trajectory_points[0].accelerations
+                )
             first_trajectory_point.time_from_start = Duration(sec=0, nanosec=0)
             trajectory_points.insert(0, first_trajectory_point)
             num_points = len(trajectory_points)
@@ -490,21 +521,33 @@ class JointTrajectoryActionServer(object):
         if dimensions_dict['accelerations']:
             trajectory_points[-1].accelerations = [0.0] * len(joint_names)
 
-        pnt_times = [pnt.time_from_start.sec + pnt.time_from_start.nanosec * 1e-9 for pnt in trajectory_points]
+        pnt_times = [
+            pnt.time_from_start.sec + pnt.time_from_start.nanosec * 1e-9
+            for pnt in trajectory_points
+        ]
         try:
             if self._interpolation == 'minjerk':
-                point_duration = [pnt_times[i + 1] - pnt_times[i] for i in range(len(pnt_times) - 1)]
-                m_matrix = self._compute_minjerk_coeff(joint_names, trajectory_points, point_duration, dimensions_dict)
-            elif self._interpolation == 'bezier_with_velocity':
-                b_matrix = self._compute_bezier_with_velocity_coeff(joint_names, trajectory_points, dimensions_dict)
-            else:
-                b_matrix = self._compute_bezier_coeff(joint_names, trajectory_points, dimensions_dict)
-        except Exception as ex:
-            self._node.get_logger().error(
-                ('{0}: Failed to compute a {1} trajectory for {2} arm with error "{3}: {4}"').format(
-                    self._interpolation, self._action_name, self._name, type(ex).__name__, ex
+                point_duration = [
+                    pnt_times[i + 1] - pnt_times[i] for i in range(len(pnt_times) - 1)
+                ]
+                m_matrix = self._compute_minjerk_coeff(
+                    joint_names, trajectory_points, point_duration, dimensions_dict
                 )
+            elif self._interpolation == 'bezier_with_velocity':
+                b_matrix = self._compute_bezier_with_velocity_coeff(
+                    joint_names, trajectory_points, dimensions_dict
+                )
+            else:
+                b_matrix = self._compute_bezier_coeff(
+                    joint_names, trajectory_points, dimensions_dict
+                )
+        except Exception as ex:
+            err_msg = (
+                '{0}: Failed to compute a {1} trajectory for {2} arm with error "{3}: {4}"'
+            ).format(
+                self._interpolation, self._action_name, self._name, type(ex).__name__, ex
             )
+            self._node.get_logger().error(err_msg)
             goal_handle.abort()
             return result
 
@@ -541,7 +584,9 @@ class JointTrajectoryActionServer(object):
                 point = self._get_bezier_point(b_matrix, idx, t, cmd_time, dimensions_dict)
 
             # Command Joint Position, Velocity, Acceleration
-            command_executed = self._command_joints(joint_names, point, start_time, dimensions_dict, goal_handle, result)
+            command_executed = self._command_joints(
+                joint_names, point, start_time, dimensions_dict, goal_handle, result
+            )
             self._update_feedback(deepcopy(point), joint_names, now_from_start, goal_handle)
             # Release the Mutex
             if not command_executed:
@@ -557,7 +602,9 @@ class JointTrajectoryActionServer(object):
 
         def check_goal_state():
             for error in self._get_current_error(joint_names, last.positions):
-                if self._goal_error[error[0]] > 0 and self._goal_error[error[0]] < math.fabs(error[1]):
+                if self._goal_error[error[0]] > 0 and self._goal_error[error[0]] < math.fabs(
+                    error[1]
+                ):
                     return error[0]
             if (
                 self._stopped_velocity > 0.0
@@ -568,9 +615,15 @@ class JointTrajectoryActionServer(object):
             return True
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
-        while now_from_start < (last_time + self._goal_time) and rclpy.ok() and self.robot_is_enabled():
+        while (
+            now_from_start < (last_time + self._goal_time)
+            and rclpy.ok()
+            and self.robot_is_enabled()
+        ):
             _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
-            if not self._command_joints(joint_names, last, start_time, dimensions_dict, goal_handle, result):
+            if not self._command_joints(
+                joint_names, last, start_time, dimensions_dict, goal_handle, result
+            ):
                 return result
             now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
             self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
@@ -584,21 +637,26 @@ class JointTrajectoryActionServer(object):
         check_res = check_goal_state()
         if check_res is True:
             self._node.get_logger().info(
-                '%s: Joint Trajectory Action Succeeded for %s arm' % (self._action_name, self._name)
+                '%s: Joint Trajectory Action Succeeded for %s arm'
+                % (self._action_name, self._name)
             )
             result.error_code = result.SUCCESSFUL
             goal_handle.succeed()
         elif check_res is False:
             self._node.get_logger().error(
-                '%s: Exceeded Max Goal Velocity Threshold for %s arm' % (self._action_name, self._name)
+                '%s: Exceeded Max Goal Velocity Threshold for %s arm'
+                % (self._action_name, self._name)
             )
             result.error_code = result.GOAL_TOLERANCE_VIOLATED
             goal_handle.abort()
         else:
             self._node.get_logger().error(
-                '%s: Exceeded Goal Threshold Error %s for %s arm' % (self._action_name, check_res, self._name)
+                '%s: Exceeded Goal Threshold Error %s for %s arm'
+                % (self._action_name, check_res, self._name)
             )
             result.error_code = result.GOAL_TOLERANCE_VIOLATED
             goal_handle.abort()
-        self._command_stop(goal.trajectory.joint_names, end_angles, start_time, dimensions_dict)
+        self._command_stop(
+            goal.trajectory.joint_names, end_angles, start_time, dimensions_dict
+        )
         return result

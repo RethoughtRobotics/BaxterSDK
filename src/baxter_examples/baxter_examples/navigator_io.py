@@ -30,14 +30,14 @@
 import argparse
 import sys
 
+import baxter_interface
 import rclpy
 from rclpy.node import Node
 from rclpy.task import Future
 
-import baxter_interface
-
 
 class NavigatorIO(object):
+
     def __init__(self, node: Node):
         self._node = node
         self._navs = (
@@ -48,7 +48,7 @@ class NavigatorIO(object):
         )
 
     def blink(self):
-        print("Blinking LED's for 10 seconds")
+        self._node.get_logger().info("Blinking LED's for 10 seconds")
         done = Future()
         ticks = [0]
 
@@ -67,17 +67,19 @@ class NavigatorIO(object):
             self._node.destroy_timer(timer)
 
     def echo_input(self):
+        logger = self._node.get_logger()
+
         def b0_pressed(v):
-            print('Button 0: %s' % (v,))
+            logger.info('Button 0: %s' % (v,))
 
         def b1_pressed(v):
-            print('Button 1: %s' % (v,))
+            logger.info('Button 1: %s' % (v,))
 
         def b2_pressed(v):
-            print('Button 2: %s' % (v,))
+            logger.info('Button 2: %s' % (v,))
 
         def wheel_moved(v):
-            print('Wheel Increment: %d, New Value: %s' % (v, nav.wheel))
+            logger.info('Wheel Increment: %d, New Value: %s' % (v, nav.wheel))
 
         nav = baxter_interface.Navigator('left', self._node)
         nav.button0_changed.connect(b0_pressed)
@@ -85,10 +87,12 @@ class NavigatorIO(object):
         nav.button2_changed.connect(b2_pressed)
         nav.wheel_changed.connect(wheel_moved)
 
-        print('Press input buttons on the left navigator, input will be echoed here.')
+        logger.info('Press input buttons on the left navigator, input will be echoed here.')
 
         done = Future()
-        timer = self._node.create_timer(10.0, lambda: None if done.done() else done.set_result(None))
+        timer = self._node.create_timer(
+            10.0, lambda: None if done.done() else done.set_result(None)
+        )
         try:
             rclpy.spin_until_future_complete(self._node, done)
         finally:
@@ -96,7 +100,8 @@ class NavigatorIO(object):
 
 
 def main():
-    """RSDK Navigator Input/Output Example
+    """
+    Demonstrate Navigator LED output and button/wheel input.
 
     Demonstrates Navigator output by blinking the lights, or
     Navigator input by echoing input values from wheels and

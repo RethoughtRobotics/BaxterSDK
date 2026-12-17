@@ -25,31 +25,28 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-import sys
-import time
 from copy import deepcopy
 from json import (
     JSONDecoder,
     JSONEncoder,
 )
 from math import fabs
+import sys
+import time
 
-import baxter_dataflow
 from baxter_core_msgs.msg import (
     EndEffectorCommand,
     EndEffectorProperties,
     EndEffectorState,
 )
+import baxter_dataflow
+from baxter_interface import settings
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
-from baxter_interface import settings
-
 
 class Gripper(object):
-    """
-    Interface class for a gripper on the Baxter Research Robot.
-    """
+    """Interface class for a gripper on the Baxter Research Robot."""
 
     def __init__(self, gripper, versioned=False, node=None):
         """
@@ -97,17 +94,25 @@ class Gripper(object):
             depth=1,
         )
 
-        self._parameters = dict()
+        self._parameters: dict[str, float] = {}
         self._callback_group = MutuallyExclusiveCallbackGroup()
 
         self._cmd_pub = self._node.create_publisher(EndEffectorCommand, ns + 'command', qos)
 
-        self._prop_pub = self._node.create_publisher(EndEffectorProperties, ns + 'rsdk/set_properties', gripper_qos)
+        self._prop_pub = self._node.create_publisher(
+            EndEffectorProperties, ns + 'rsdk/set_properties', gripper_qos
+        )
 
-        self._state_pub = self._node.create_publisher(EndEffectorState, ns + 'rsdk/set_state', gripper_qos)
+        self._state_pub = self._node.create_publisher(
+            EndEffectorState, ns + 'rsdk/set_state', gripper_qos
+        )
 
         self._state_sub = self._node.create_subscription(
-            EndEffectorState, ns + 'state', self._on_gripper_state, gripper_qos, callback_group=self._callback_group
+            EndEffectorState,
+            ns + 'state',
+            self._on_gripper_state,
+            gripper_qos,
+            callback_group=self._callback_group,
         )
 
         self._prop_sub = self._node.create_subscription(
@@ -192,8 +197,7 @@ class Gripper(object):
 
     def version_check(self):
         """
-        Does a safety check on the firmware build date of the electric
-        grippers versus the version of the SDK software.
+        Check gripper firmware build date against the SDK version.
 
         @rtype: bool
         @return: True if gripper version is compatible with SDK version,
@@ -204,39 +208,46 @@ class Gripper(object):
         sdk_version = settings.SDK_VERSION
         firmware_date_str = self.firmware_build_date()
         if self.type() != 'electric':
-            self._node.get_logger().warn(f'{self.name} {self.type()} ({firmware_date_str}): Version Check not needed')
+            self._node.get_logger().warn(
+                f'{self.name} {self.type()} ({firmware_date_str}): Version Check not needed'
+            )
             return True
         if not firmware_date_str:
             self._node.get_logger().error(
-                f'{self.name} {self.type()}: Failed to retrieve version string during Version Check.'
+                f'{self.name} {self.type()}: '
+                'Failed to retrieve version string during Version Check.'
             )
             return False
         firmware_time = self._version_str_to_time(firmware_date_str, 'current firmware')
         warn_time = self._version_str_to_time(
-            settings.VERSIONS_SDK2GRIPPER[sdk_version]['warn'], "baxter_interface settings.py firmware 'warn'"
+            settings.VERSIONS_SDK2GRIPPER[sdk_version]['warn'],
+            "baxter_interface settings.py firmware 'warn'",
         )
         fail_time = self._version_str_to_time(
-            settings.VERSIONS_SDK2GRIPPER[sdk_version]['fail'], "baxter_interface settings.py firmware 'fail'"
+            settings.VERSIONS_SDK2GRIPPER[sdk_version]['fail'],
+            "baxter_interface settings.py firmware 'fail'",
         )
         if firmware_time > warn_time:
             return True
         elif firmware_time <= warn_time and firmware_time > fail_time:
             self._node.get_logger().warn(
-                f'{self.name} {self.type()}: Gripper Firmware version built on date ({firmware_date_str}) '
-                f'is not up-to-date for SDK Version ({sdk_version}). Please use '
-                "the Robot's Field-Service-Menu to Upgrade your Gripper Firmware."
+                f'{self.name} {self.type()}: Gripper Firmware version built on '
+                f'date ({firmware_date_str}) is not up-to-date for SDK Version '
+                f"({sdk_version}). Please use the Robot's Field-Service-Menu "
+                'to Upgrade your Gripper Firmware.'
             )
             return True
         elif firmware_time <= fail_time and firmware_time > 0.0:
             self._node.get_logger().error(
-                f'{self.name} {self.type()}: Gripper Firmware version built on date ({firmware_date_str}) '
-                f'is *incompatible* with SDK Version ({sdk_version}). Please use '
-                "the Robot's Field-Service-Menu to Upgrade your Gripper Firmware."
+                f'{self.name} {self.type()}: Gripper Firmware version built on '
+                f'date ({firmware_date_str}) is *incompatible* with SDK Version '
+                f"({sdk_version}). Please use the Robot's Field-Service-Menu "
+                'to Upgrade your Gripper Firmware.'
             )
             return False
         else:
             legacy_str = '1.1.242'
-            if self.firmware_version()[0 : len(legacy_str)] == legacy_str:
+            if self.firmware_version()[:len(legacy_str)] == legacy_str:
                 # Legacy Gripper version 1.1.242 cannot be updated
                 # This must have a Legacy Gripper build date of 0.0,
                 # so it passes
@@ -276,7 +287,8 @@ class Gripper(object):
 
         def seq_test():
             return self._state.command_sender == ee_cmd.sender and (
-                self._state.command_sequence == ee_cmd.sequence or self._state.command_sequence == 0
+                self._state.command_sequence == ee_cmd.sequence
+                or self._state.command_sequence == 0
             )
 
         self._cmd_pub.publish(ee_cmd)
@@ -290,7 +302,10 @@ class Gripper(object):
                 body=lambda: self._cmd_pub.publish(ee_cmd),
             )
             if not cmd_seq:
-                seq_msg = ('Timed out on gripper command acknowledgement for %s:%s') % (self.name, ee_cmd.command)
+                seq_msg = ('Timed out on gripper command acknowledgement for %s:%s') % (
+                    self.name,
+                    ee_cmd.command,
+                )
                 self._node.get_logger().debug(seq_msg)
             time_remain = max(0.5, finish_time - self._node.get_clock().now().nanoseconds / 1e9)
             return baxter_dataflow.wait_for(
@@ -332,25 +347,25 @@ class Gripper(object):
 
     def valid_parameters(self):
         """
-        Returns dict of available gripper parameters with default parameters.
+        Return dict of available gripper parameters with default parameters.
 
         @rtype: dict({str:float})
         @return: valid parameters in a code-friendly dict type.
         Use this version in your programs.
         """
-        valid = dict()
+        valid = {}
         if self.type() == 'electric':
-            valid = dict({
+            valid = {
                 'velocity': 50.0,
                 'moving_force': 40.0,
                 'holding_force': 30.0,
                 'dead_zone': 5.0,
-            })
+            }
         elif self.type() == 'suction':
-            valid = dict({
+            valid = {
                 'vacuum_sensor_threshold': 18.0,
                 'blow_off_seconds': 0.4,
-            })
+            }
         return valid
 
     def set_parameters(self, parameters=None, defaults=False):
@@ -366,7 +381,7 @@ class Gripper(object):
         if defaults:
             self._parameters = valid_parameters
         if parameters is None:
-            parameters = dict()
+            parameters = {}
         for key in parameters.keys():
             if key in valid_parameters.keys():
                 self._parameters[key] = parameters[key]
@@ -381,7 +396,7 @@ class Gripper(object):
 
     def reset_custom_properties(self, timeout=2.0):
         """
-        Resets default properties for custom grippers
+        Reset default properties for custom grippers.
 
         @return: True if custom gripper properties reset successfully
         @rtype: bool
@@ -412,12 +427,16 @@ class Gripper(object):
             )
 
         return baxter_dataflow.wait_for(
-            self._node, test=test, timeout=timeout, raise_on_error=False, body=lambda: self._prop_pub.publish(prop_msg)
+            self._node,
+            test=test,
+            timeout=timeout,
+            raise_on_error=False,
+            body=lambda: self._prop_pub.publish(prop_msg),
         )
 
     def reset_custom_state(self, timeout=2.0):
         """
-        Resets default state for custom grippers
+        Reset default state for custom grippers.
 
         @return: True if custom gripper state reset successfully
         @rtype: bool
@@ -451,7 +470,7 @@ class Gripper(object):
 
     def reset(self, block=True, timeout=2.0):
         """
-        Resets the gripper state removing any errors.
+        Reset the gripper state removing any errors.
 
         @type timeout: float
         @param timeout: timeout in seconds for reset success
@@ -486,7 +505,9 @@ class Gripper(object):
             return self._capability_warning('reboot')
 
         cmd = EndEffectorCommand.CMD_REBOOT
-        success = self.command(cmd, block, test=lambda: (self._state.enabled and self._state.ready), timeout=timeout)
+        success = self.command(
+            cmd, block, test=lambda: (self._state.enabled and self._state.ready), timeout=timeout
+        )
         time.sleep(1.0)  # Allow extra time for reboot to complete
         self.set_parameters(defaults=True)
         return success
@@ -535,7 +556,10 @@ class Gripper(object):
 
         cmd = EndEffectorCommand.CMD_CLEAR_CALIBRATION
         return self.command(
-            cmd, block, test=lambda: (not self._state.calibrated and self._state.ready), timeout=timeout
+            cmd,
+            block,
+            test=lambda: (not self._state.calibrated and self._state.ready),
+            timeout=timeout,
         )
 
     def calibrate(self, block=True, timeout=5.0):
@@ -559,7 +583,12 @@ class Gripper(object):
             self.reset(block=block)
 
         cmd = EndEffectorCommand.CMD_CALIBRATE
-        success = self.command(cmd, block, test=lambda: (self._state.calibrated and self._state.ready), timeout=timeout)
+        success = self.command(
+            cmd,
+            block,
+            test=lambda: (self._state.calibrated and self._state.ready),
+            timeout=timeout,
+        )
         self.set_parameters(defaults=True)
         return success
 
@@ -618,12 +647,21 @@ class Gripper(object):
         if self._cmd_sequence_diag % 500 == 1:
             self._node.get_logger().info(
                 'command_position: type=%s cal=%s pos=%.2f actual=%.2f seq=%d'
-                % (self.type(), self._state.calibrated, position, self._state.position, self._cmd_sequence_diag)
+                % (
+                    self.type(),
+                    self._state.calibrated,
+                    position,
+                    self._state.position,
+                    self._cmd_sequence_diag,
+                )
             )
         if self.type() == 'electric':
 
             def cmd_test():
-                return (fabs(self._state.position - position) < self._parameters['dead_zone']) or self._state.gripping
+                return (
+                    fabs(self._state.position - position) < self._parameters['dead_zone']
+                    or self._state.gripping
+                )
 
             return self.command(cmd, block, test=cmd_test, timeout=timeout, args=arguments)
         elif arguments['position'] < 100.0:
@@ -666,7 +704,7 @@ class Gripper(object):
         if self.type() != 'electric':
             return self._capability_warning('set_velocity')
 
-        velocity_param = dict(velocity=self._clip(velocity))
+        velocity_param = {'velocity': self._clip(velocity)}
         self.set_parameters(parameters=velocity_param, defaults=False)
 
     def set_moving_force(self, force):
@@ -682,7 +720,7 @@ class Gripper(object):
         if self.type() != 'electric':
             return self._capability_warning('set_moving_force')
 
-        moving = dict(moving_force=self._clip(force))
+        moving = {'moving_force': self._clip(force)}
         self.set_parameters(parameters=moving, defaults=False)
 
     def set_holding_force(self, force):
@@ -699,7 +737,7 @@ class Gripper(object):
         if self.type() != 'electric':
             return self._capability_warning('set_holding_force')
 
-        holding = dict(holding_force=self._clip(force))
+        holding = {'holding_force': self._clip(force)}
         self.set_parameters(parameters=holding, defaults=False)
 
     def set_dead_band(self, dead_band):
@@ -715,7 +753,7 @@ class Gripper(object):
         if self.type() != 'electric':
             return self._capability_warning('set_dead_band')
 
-        dead_band_param = dict(dead_zone=self._clip(dead_band))
+        dead_band_param = {'dead_zone': self._clip(dead_band)}
         self.set_parameters(parameters=dead_band_param, defaults=False)
 
     def set_vacuum_threshold(self, threshold):
@@ -732,12 +770,12 @@ class Gripper(object):
         if self.type() != 'suction':
             return self._capability_warning('set_vacuum_threshold')
 
-        threshold_param = dict(vacuum_sensor_threshold=self._clip(threshold))
+        threshold_param = {'vacuum_sensor_threshold': self._clip(threshold)}
         self.set_parameters(parameters=threshold_param, defaults=False)
 
     def set_blow_off(self, blow_off):
         """
-        Sets the blow_off parameter.
+        Set the blow_off parameter.
 
         This parameter will be used on a stop
         command with the suction gripper, ceasing suction and blowing air
@@ -752,12 +790,12 @@ class Gripper(object):
         if self.type() != 'suction':
             return self._capability_warning('set_blow_off')
 
-        blow_off_param = dict(blow_off_seconds=blow_off)
+        blow_off_param = {'blow_off_seconds': blow_off}
         self.set_parameters(parameters=blow_off_param, defaults=False)
 
-    def open(self, block=False, timeout=5.0):
+    def open(self, block=False, timeout=5.0):  # noqa: A003
         """
-        Commands maximum gripper position.
+        Command maximum gripper position.
 
         @type block: bool
         @param block: open command is blocking or non-blocking [False]
@@ -773,7 +811,7 @@ class Gripper(object):
 
     def close(self, block=False, timeout=5.0):
         """
-        Commands minimum gripper position.
+        Command minimum gripper position.
 
         @type block: bool
         @param block: close command is blocking or non-blocking [False]
@@ -789,7 +827,7 @@ class Gripper(object):
 
     def parameters(self):
         """
-        Returns dict of parameters describing the gripper command execution.
+        Return dict of parameters describing gripper command execution.
 
         @rtype: dict({str:float})
         @return: parameters describing the gripper command execution
@@ -798,8 +836,7 @@ class Gripper(object):
 
     def calibrated(self):
         """
-        Returns bool describing gripper calibration state.
-        (0:Not Calibrated, 1:Calibrated)
+        Return bool describing gripper calibration state (0/1).
 
         @rtype: bool
         @return: False if Not Calibrated, True if Calibrated.
@@ -810,8 +847,10 @@ class Gripper(object):
 
     def ready(self):
         """
-        Returns bool describing if the gripper ready, i.e. is calibrated, not
-        busy (as in resetting or rebooting), and not moving.
+        Return bool describing if the gripper is ready.
+
+        Checks that it is calibrated, not busy (resetting or rebooting),
+        and not moving.
 
         @rtype: bool
         @return: True if gripper is not busy
@@ -820,7 +859,7 @@ class Gripper(object):
 
     def moving(self):
         """
-        Returns bool describing if the gripper is in motion
+        Return bool describing if the gripper is in motion.
 
         @rtype: bool
         @return: True if gripper is in motion
@@ -829,8 +868,9 @@ class Gripper(object):
 
     def gripping(self):
         """
-        Returns bool describing if the position move has been preempted by a
-        position command exceeding the moving_force threshold denoting a grasp.
+        Return bool describing if a move preempted into a grasp.
+
+        Indicates whether the position move exceeded moving_force threshold.
 
         @rtype: bool
         """
@@ -838,8 +878,7 @@ class Gripper(object):
 
     def missed(self):
         """
-        Returns bool describing if the position move has completed without
-        exceeding the moving_force threshold denoting a grasp
+        Return bool describing if a move finished without gripping.
 
         @rtype: bool
         """
@@ -847,7 +886,7 @@ class Gripper(object):
 
     def error(self):
         """
-        Returns bool describing if the gripper is in an error state.
+        Return bool describing if the gripper is in an error state.
 
         Error states can be caused by over/undervoltage, over/under current,
         motor faults, etc.
@@ -861,8 +900,7 @@ class Gripper(object):
 
     def position(self):
         """
-        Returns the current gripper position as a ratio (0-100) of the total
-        gripper travel.
+        Return the current gripper position ratio (0-100) of full travel.
 
         @rtype: float
         """
@@ -870,8 +908,7 @@ class Gripper(object):
 
     def force(self):
         """
-        Returns the current measured gripper force as a ratio (0-100) of the
-        total force applicable.
+        Return the current measured gripper force ratio (0-100) of full force.
 
         @rtype: float
         """
@@ -879,8 +916,7 @@ class Gripper(object):
 
     def vacuum_sensor(self):
         """
-        Returns the value (0-100) of the current vacuum sensor reading as a
-        percentage of the full vacuum sensor range.
+        Return the current vacuum sensor reading percentage (0-100).
 
         The message field contains an 8-bit integer representation of the
         vacuum sensor, this function converts that integer to the percentage of
@@ -895,8 +931,7 @@ class Gripper(object):
 
     def vacuum(self):
         """
-        Returns bool describing if the vacuum sensor threshold has been
-        exceeded during a command_suction event.
+        Return bool describing if the vacuum sensor threshold was exceeded.
 
         @rtype: bool
         """
@@ -906,7 +941,7 @@ class Gripper(object):
 
     def blowing(self):
         """
-        Returns bool describing if the gripper is currently blowing.
+        Return bool describing if the gripper is currently blowing.
 
         @rtype: bool
         """
@@ -916,7 +951,7 @@ class Gripper(object):
 
     def sucking(self):
         """
-        Returns bool describing if the gripper is currently sucking.
+        Return bool describing if the gripper is currently sucking.
 
         @rtype: bool
         """
@@ -926,7 +961,7 @@ class Gripper(object):
 
     def has_force(self):
         """
-        Returns bool describing if the gripper is capable of force control.
+        Return bool describing if the gripper is capable of force control.
 
         @rtype: bool
         """
@@ -934,15 +969,15 @@ class Gripper(object):
 
     def has_position(self):
         """
-        Returns bool describing if the gripper is capable of position control.
+        Return bool describing if the gripper is capable of position control.
 
         @rtype: bool
         """
         return self._prop.controls_position
 
-    def type(self):
+    def type(self):  # noqa: A003
         """
-        Returns string describing the gripper type.
+        Return string describing the gripper type.
 
         Known types are 'suction', 'electric', and 'custom'. An unknown or no
         gripper attached to the research robot will be reported as 'custom'.
@@ -957,8 +992,7 @@ class Gripper(object):
 
     def hardware_id(self):
         """
-        Returns unique hardware id number. This is required for sending
-        commands to the gripper.
+        Return unique hardware id number required for sending commands.
 
         @rtype: int
         """
@@ -966,7 +1000,7 @@ class Gripper(object):
 
     def hardware_name(self):
         """
-        Returns string describing the gripper hardware.
+        Return string describing the gripper hardware.
 
         @rtype: str
         """
@@ -974,7 +1008,7 @@ class Gripper(object):
 
     def firmware_build_date(self):
         """
-        Returns the build date of the firmware on the current gripper.
+        Return build date of the firmware on the current gripper.
 
         @rtype: str
         """
@@ -982,7 +1016,7 @@ class Gripper(object):
 
     def firmware_version(self):
         """
-        Returns the current gripper firmware revision.
+        Return current gripper firmware revision.
 
         @rtype: str
         """

@@ -30,24 +30,52 @@
 import argparse
 import sys
 
-import rclpy
-
 import baxter_interface as baxter
+import rclpy
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        '-s', '--state', const='state', dest='actions', action='append_const', help='Print current robot state'
+        '-s',
+        '--state',
+        const='state',
+        dest='actions',
+        action='append_const',
+        help='Print current robot state',
     )
     parser.add_argument(
-        '-e', '--enable', const='enable', dest='actions', action='append_const', help='Enable the robot'
+        '-e',
+        '--enable',
+        const='enable',
+        dest='actions',
+        action='append_const',
+        help='Enable the robot',
     )
     parser.add_argument(
-        '-d', '--disable', const='disable', dest='actions', action='append_const', help='Disable the robot'
+        '-d',
+        '--disable',
+        const='disable',
+        dest='actions',
+        action='append_const',
+        help='Disable the robot',
     )
-    parser.add_argument('-r', '--reset', const='reset', dest='actions', action='append_const', help='Reset the robot')
-    parser.add_argument('-S', '--stop', const='stop', dest='actions', action='append_const', help='Stop the robot')
+    parser.add_argument(
+        '-r',
+        '--reset',
+        const='reset',
+        dest='actions',
+        action='append_const',
+        help='Reset the robot',
+    )
+    parser.add_argument(
+        '-S',
+        '--stop',
+        const='stop',
+        dest='actions',
+        action='append_const',
+        help='Stop the robot',
+    )
     args = parser.parse_args()
 
     if args.actions is None:

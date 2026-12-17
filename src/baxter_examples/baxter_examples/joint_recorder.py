@@ -32,14 +32,14 @@ from __future__ import print_function
 import argparse
 import threading
 
-import rclpy
-
-import baxter_interface
 from baxter_examples.recorder import JointRecorder
+import baxter_interface
+import rclpy
 
 
 def main():
-    """RSDK Joint Recorder Example
+    """
+    Record timestamped joint and gripper positions to a CSV file.
 
     Record timestamped joint and gripper positions to a file for
     later play back.
@@ -59,9 +59,13 @@ Related examples:
   joint_position_file_playback.py; joint_trajectory_file_playback.py.
     """
     arg_fmt = argparse.RawDescriptionHelpFormatter
-    parser = argparse.ArgumentParser(formatter_class=arg_fmt, description=main.__doc__, epilog=epilog)
+    parser = argparse.ArgumentParser(
+        formatter_class=arg_fmt, description=main.__doc__, epilog=epilog
+    )
     required = parser.add_argument_group('required arguments')
-    required.add_argument('-f', '--file', dest='filename', required=True, help='the file name to record to')
+    required.add_argument(
+        '-f', '--file', dest='filename', required=True, help='the file name to record to'
+    )
     parser.add_argument(
         '-r',
         '--record-rate',
@@ -72,12 +76,12 @@ Related examples:
     )
     args = parser.parse_args()
 
-    print('Initializing node... ')
     rclpy.init()
     node = rclpy.create_node('rsdk_joint_recorder')
-    print('Getting robot state... ')
+    logger = node.get_logger()
+    logger.info('Getting robot state... ')
     rs = baxter_interface.RobotEnable(node)
-    print('Enabling robot... ')
+    logger.info('Enabling robot... ')
     rs.enable(node)
 
     recorder = JointRecorder(args.filename, args.record_rate, node=node)
@@ -86,10 +90,10 @@ Related examples:
     spin_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spin_thread.start()
 
-    print('Recording. Press Ctrl-C to stop.')
+    logger.info('Recording. Press Ctrl-C to stop.')
     recorder.record()
 
-    print('\nDone.')
+    logger.info('Done.')
 
 
 if __name__ == '__main__':

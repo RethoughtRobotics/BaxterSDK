@@ -1,15 +1,14 @@
-"""Launch a ZED 2i as the third-eye using the composable node interface.
+"""
+Launch a ZED 2i as the third-eye using the composable node interface.
 
-Requires the zed-ros2-wrapper built in this workspace (clone into src/):
-  cd baxter_sdk && git clone -b kilted https://github.com/RethoughtRobotics/zed-ros2-wrapper.git src/zed-ros2-wrapper
-  cd baxter_sdk && git clone -b kilted https://github.com/RethoughtRobotics/zed-ros2-interfaces.git src/zed-ros2-interfaces
+Requires the zed-ros2-wrapper built in this workspace (clone via baxter.repos):
   colcon build --packages-up-to zed_wrapper zed_ros2
 """
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
-from launch import LaunchDescription
+from launch.launch_description import LaunchDescription
 from launch_ros.actions import ComposableNodeContainer, LoadComposableNodes
 from launch_ros.descriptions import ComposableNode
 

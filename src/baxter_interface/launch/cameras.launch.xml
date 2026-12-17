@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="config_file" default="$(find-pkg-share baxter_interface)/config/cameras.yaml"
+       description="Path to wrist camera correction YAML"/>
+  <arg name="enabled" default="true"
+       description="Enable color/gamma/vignetting processing (false = passthrough)"/>
+  <arg name="jpeg_quality" default="90"
+       description="JPEG compression quality (1-100)"/>
+
+  <node pkg="baxter_interface" exec="cameras" name="cameras" output="screen">
+    <param name="config_file" value="$(var config_file)"/>
+    <param name="enabled" value="$(var enabled)"/>
+    <param name="jpeg_quality" value="$(var jpeg_quality)"/>
+  </node>
+</launch>

@@ -25,17 +25,15 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+import baxter_interface
 import rclpy
 from rclpy.node import Node
 
-import baxter_interface
-
 
 class JointRecorder(object):
+
     def __init__(self, filename, rate, node: Node):
-        """
-        Records joint data to a file at a specified rate.
-        """
+        """Record joint data to a file at a specified rate."""
         self._node = node
         self._filename = filename
         self._raw_rate = rate
@@ -66,36 +64,30 @@ class JointRecorder(object):
         return (self._node.get_clock().now().nanoseconds / 1e9) - self._start_time
 
     def stop(self):
-        """
-        Stop recording.
-        """
+        """Stop recording."""
         self._done = True
 
     def done(self):
-        """
-        Return whether or not recording is done.
-        """
+        """Return whether or not recording is done."""
         if not rclpy.ok():
             self.stop()
         return self._done
 
     def record(self):
         """
-        Records the current joint positions to a csv file if outputFilename was
-        provided at construction this function will record the latest set of
-        joint angles in a csv format.
+        Record the current joint positions to a CSV file.
 
-        This function does not test to see if a file exists and will overwrite
-        existing files.
+        If filename was provided at construction, records joint angles in CSV
+        format. Overwrites existing files without prompting.
         """
         if self._filename:
             joints_left = self._limb_left.joint_names()
             joints_right = self._limb_right.joint_names()
             with open(self._filename, 'w') as f:
                 f.write('time,')
-                f.write(','.join([j for j in joints_left]) + ',')
+                f.write(','.join(list(joints_left)) + ',')
                 f.write('left_gripper,')
-                f.write(','.join([j for j in joints_right]) + ',')
+                f.write(','.join(list(joints_right)) + ',')
                 f.write('right_gripper\n')
 
                 while not self.done():

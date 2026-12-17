@@ -6,9 +6,8 @@
 import argparse
 import sys
 
-import rclpy
-
 from baxter_interface import Gripper
+import rclpy
 
 
 def main(args=None):
@@ -42,7 +41,8 @@ def main(args=None):
 
             # Check current state
             logger.info(
-                f'{gripper_name}: calibrated={gripper.calibrated()}, ready={gripper.ready()}, error={gripper.error()}'
+                f'{gripper_name}: calibrated={gripper.calibrated()}, '
+                f'ready={gripper.ready()}, error={gripper.error()}'
             )
 
             # Attempt calibration
@@ -50,8 +50,9 @@ def main(args=None):
 
             # Verify result
             calibrated_after = gripper.calibrated()
+            status_word = 'SUCCESSFUL' if success else 'FAILED'
             logger.info(
-                f'{gripper_name}: Calibration {"SUCCESSFUL" if success else "FAILED"} - calibrated={calibrated_after}'
+                f'{gripper_name}: Calibration {status_word} - calibrated={calibrated_after}'
             )
             results[gripper_name] = success and calibrated_after
         except Exception as e:

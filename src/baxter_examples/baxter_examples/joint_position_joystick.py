@@ -27,21 +27,20 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""Baxter RSDK Joint Position Example: joystick"""
+"""Baxter RSDK Joint Position Example: joystick."""
 
 import argparse
 import sys
 
-import rclpy
-from rclpy.utilities import remove_ros_args
-
 import baxter_external_devices
 import baxter_interface
 from baxter_interface import BaxterNode
+import rclpy
+from rclpy.utilities import remove_ros_args
 
 
 def rotate(lst):
-    """Rotates a list left."""
+    """Rotate a list left."""
     if len(lst):
         v = lst[0]
         lst[:-1] = lst[1:]
@@ -55,7 +54,8 @@ def set_j(cmd, limb, joints, index, delta):
 
 
 class JointPositionJoystick(BaxterNode):
-    """RSDK Joint Position Example: Joystick Control
+    """
+    Control Baxter arm joint positions with a game controller.
 
     Use a game controller to control the angular joint positions
     of Baxter's arms.
@@ -102,7 +102,7 @@ class JointPositionJoystick(BaxterNode):
             self._rs.disable(self)
 
     def _map_joystick(self):
-        """Maps joystick input to joint position commands."""
+        """Map joystick input to joint position commands."""
         left = self._left
         right = self._right
         grip_left = self._grip_left
@@ -136,14 +136,46 @@ class JointPositionJoystick(BaxterNode):
             ((bup, ['rightTrigger']), (grip_left.open, []), 'left gripper open'),
             ((bdn, ['leftTrigger']), (grip_right.close, []), 'right gripper close'),
             ((bup, ['leftTrigger']), (grip_right.open, []), 'right gripper open'),
-            ((jlo, ['leftStickHorz']), (set_j, [rcmd, right, rj, 0, 0.1]), lambda: 'right inc ' + rj[0]),
-            ((jhi, ['leftStickHorz']), (set_j, [rcmd, right, rj, 0, -0.1]), lambda: 'right dec ' + rj[0]),
-            ((jlo, ['rightStickHorz']), (set_j, [lcmd, left, lj, 0, 0.1]), lambda: 'left inc ' + lj[0]),
-            ((jhi, ['rightStickHorz']), (set_j, [lcmd, left, lj, 0, -0.1]), lambda: 'left dec ' + lj[0]),
-            ((jlo, ['leftStickVert']), (set_j, [rcmd, right, rj, 1, 0.1]), lambda: 'right inc ' + rj[1]),
-            ((jhi, ['leftStickVert']), (set_j, [rcmd, right, rj, 1, -0.1]), lambda: 'right dec ' + rj[1]),
-            ((jlo, ['rightStickVert']), (set_j, [lcmd, left, lj, 1, 0.1]), lambda: 'left inc ' + lj[1]),
-            ((jhi, ['rightStickVert']), (set_j, [lcmd, left, lj, 1, -0.1]), lambda: 'left dec ' + lj[1]),
+            (
+                (jlo, ['leftStickHorz']),
+                (set_j, [rcmd, right, rj, 0, 0.1]),
+                lambda: 'right inc ' + rj[0],
+            ),
+            (
+                (jhi, ['leftStickHorz']),
+                (set_j, [rcmd, right, rj, 0, -0.1]),
+                lambda: 'right dec ' + rj[0],
+            ),
+            (
+                (jlo, ['rightStickHorz']),
+                (set_j, [lcmd, left, lj, 0, 0.1]),
+                lambda: 'left inc ' + lj[0],
+            ),
+            (
+                (jhi, ['rightStickHorz']),
+                (set_j, [lcmd, left, lj, 0, -0.1]),
+                lambda: 'left dec ' + lj[0],
+            ),
+            (
+                (jlo, ['leftStickVert']),
+                (set_j, [rcmd, right, rj, 1, 0.1]),
+                lambda: 'right inc ' + rj[1],
+            ),
+            (
+                (jhi, ['leftStickVert']),
+                (set_j, [rcmd, right, rj, 1, -0.1]),
+                lambda: 'right dec ' + rj[1],
+            ),
+            (
+                (jlo, ['rightStickVert']),
+                (set_j, [lcmd, left, lj, 1, 0.1]),
+                lambda: 'left inc ' + lj[1],
+            ),
+            (
+                (jhi, ['rightStickVert']),
+                (set_j, [lcmd, left, lj, 1, -0.1]),
+                lambda: 'left dec ' + lj[1],
+            ),
             ((bdn, ['rightBumper']), (rotate, [lj]), 'left: cycle joint'),
             ((bdn, ['leftBumper']), (rotate, [rj]), 'right: cycle joint'),
             ((bdn, ['btnRight']), (grip_left.calibrate, []), 'left calibrate'),
