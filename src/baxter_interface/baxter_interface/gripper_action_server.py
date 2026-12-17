@@ -57,7 +57,7 @@ def start_server(gripper):
     executor = MultiThreadedExecutor()
     executor.add_node(node)
 
-    log.info('Baxter joint trajectory action server running')
+    log.info('Baxter gripper action server running')
     try:
         executor.spin()
     except KeyboardInterrupt:

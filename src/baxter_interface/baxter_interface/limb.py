@@ -450,7 +450,6 @@ class Limb(object):
             return joint_diff
 
         diffs = [genf(j, a) for j, a in positions.items() if j in self._joint_angle]
-        self._node.get_logger().info('Moving?')
         self.set_joint_positions(filtered_cmd())
         return baxter_dataflow.wait_for(
             self._node,

@@ -109,13 +109,6 @@ class JointPosePlayback:
         grip_left.set_parameters(defaults=True)
         grip_right.set_parameters(defaults=True)
 
-        # Diagnostic: verify CMD_GO works right NOW (before joint commands start).
-        # If this moves the gripper, joint commands during _tick are the problem.
-        # If this also fails, the issue is something earlier (bridge state, firmware).
-        print('DIAG: sending blocking CMD_GO to left gripper (position=50)...')
-        ok = grip_left.command_position(50.0, block=True, timeout=4.0)
-        print('DIAG: CMD_GO result: %s  actual position: %.2f' % (ok, grip_left.position()))
-
         self._left = left
         self._right = right
         self._grip_left = grip_left

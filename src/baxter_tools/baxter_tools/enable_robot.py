@@ -69,9 +69,12 @@ def main():
             elif act == 'reset':
                 rs.reset(node)
             elif act == 'stop':
-                rs.stop()
+                rs.stop(node)
     except Exception as e:
         node.get_logger().error(str(e))
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
     return 0
 

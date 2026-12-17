@@ -28,6 +28,7 @@
   <member_of_group>rosidl_interface_packages</member_of_group>
 
   <export>
+    <ros1_bridge mapping_rules="mapping_rules.yaml"/>
     <build_type>ament_cmake</build_type>
     <supported_distros>jazzy kilted lyrical</supported_distros>
   </export>

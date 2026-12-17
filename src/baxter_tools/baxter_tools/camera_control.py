@@ -31,12 +31,12 @@ import argparse
 import sys
 
 import rclpy
-import rclpy.node as Node
 import std_srvs.srv
 from baxter_core_msgs.srv import (
     ListCameras,
 )
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.node import Node
 
 from baxter_interface.camera import CameraController
 
@@ -82,7 +82,7 @@ class Camera(object):
     def enum_cameras(self, *_args, **_kwds):
         try:
             self.reset_cameras()
-        except:
+        except Exception:
             srv_ns = 'cameras/reset'
             self._node.get_logger().error(f'Failed to call reset devices service at {srv_ns}')
             raise
@@ -144,7 +144,7 @@ def main():
         lres = args.resolution.split('x')
         if len(lres) != 2:
             print(fmt_res % tuple(str_res))
-            parser.error('Invalid resolution format: %s. Use (X)x(Y).')
+            parser.error(f'Invalid resolution format: {args.resolution}. Use (X)x(Y).')
         res = (int(lres[0]), int(lres[1]))
         if not any((res[0] == r[0] and res[1] == r[1]) for r in CameraController.MODES):
             print(fmt_res % tuple(str_res))

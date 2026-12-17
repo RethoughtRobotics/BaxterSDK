@@ -109,8 +109,7 @@ Robot reset cleared stopped state and robot can be enabled, but a non-fatal
 error persists. Check diagnostics or rethink.log for more info.
 """
         error_env = """Failed to reset robot.
-Please verify that the ROS_IP or ROS_HOSTNAME environment variables are set
-and resolvable.
+Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp is set.
 """
 
         def is_reset():
