@@ -133,7 +133,7 @@ class RobotCollisionGuard:
     torso, and the opposite arm's upper/forearm links.
     """
 
-    def __init__(self, arm, margin=0.02, self_collision=True, exempt_grippers=True):
+    def __init__(self, arm, margin=0.08, stop_margin=0.035, self_collision=True, exempt_grippers=True):
         from .kinematics import load_baxter_urdf_xml
         from .settings import joint_names
 
@@ -141,6 +141,7 @@ class RobotCollisionGuard:
             raise ValueError(f"arm must be 'left' or 'right', got {arm}")
         self.arm = arm
         self._margin = float(margin)
+        self._stop_margin = min(float(stop_margin), self._margin)
         other = 'right' if arm == 'left' else 'left'
         xml = load_baxter_urdf_xml()
         pkg_dirs, srdf_path = _resolve_baxter_paths()
@@ -165,8 +166,9 @@ class RobotCollisionGuard:
             other_involved = is_arm(n1, other) or is_arm(n2, other)
             if other_involved and not self_collision:
                 continue
-            if exempt_grippers and other_involved and is_w2_down(n1) and is_w2_down(n2):
-                continue
+            if is_w2_down(n1) and is_w2_down(n2):
+                if not other_involved or exempt_grippers:
+                    continue
             kept.append(cp)
 
         self._geom.removeAllCollisionPairs()
@@ -248,30 +250,26 @@ class RobotCollisionGuard:
         return float(min(r.min_distance for r in self._gdata.distanceResults))
 
     def allows(self, q_from, q_to):
-        """Allow `q_to` when collision-free, or when already inside a margin and not moving deeper."""
-        if self.is_clear(q_to):
+        """Allow `q_to` when outside `stop_margin`, or when inside it and not moving deeper."""
+        qf_to = self._full_q(q_to)
+        active_to = [(d, i) for d, i in self._active_pairs(qf_to) if d < self._stop_margin]
+        if not active_to:
             return True
         if q_from is None:
             return False
-        qf_to = self._full_q(q_to)
-        active_to = self._active_pairs(qf_to)
-        if not active_to:
-            return True
         qf_from = self._full_q(q_from)
-        active_from = self._active_pairs(qf_from)
-        if active_from:
-            return active_to[0][0] >= active_from[0][0] - 1e-4
-        return active_to[0][0] >= self._pair_min_distance(qf_from, [i for _, i in active_to]) - 1e-4
+        d_from = self._pair_min_distance(qf_from, [i for _, i in active_to])
+        return active_to[0][0] >= d_from - 1e-4
 
     def project(self, q, qdot, dt):
-        """Project `qdot` to avoid stepping deeper into collisions while allowing tangent sliding.
+        """Apply a velocity damper inside `margin` down to a hard stop at `stop_margin`.
 
         Returns `(qdot_safe, pair_label)` where `pair_label` is None when unclipped.
         """
         q = np.asarray(q, dtype=float)
         qdot = np.asarray(qdot, dtype=float)
         q_next = q + qdot * dt
-        if self.is_clear(q_next):
+        if self.is_clear(q) and self.is_clear(q_next):
             return qdot, None
         qf = self._full_q(q)
         active = self._active_pairs(qf)
@@ -285,13 +283,20 @@ class RobotCollisionGuard:
         out = qdot.copy()
         clipped = False
         normals = []
+        damper_span = max(self._margin - self._stop_margin, 1e-3)
         for d_cur, idx in active[:4]:
             d0, n = self._pair_gradient(qf, idx)
             if n is None:
                 continue
             normals.append((idx, d0, n))
             dot = float(np.dot(n, out))
-            min_out = max(0.0, min(0.25, 4.0 * (0.5 * self._margin - d_cur)))
+            if d_cur <= self._stop_margin:
+                # Hard stop at stop_margin; gently push outward if penetrated past it.
+                min_out = max(0.0, min(0.35, 6.0 * (self._stop_margin - d_cur)))
+            else:
+                # Smooth velocity damper: allow inward speed proportional to remaining clearance.
+                max_in = 1.5 * ((d_cur - self._stop_margin) / damper_span)
+                min_out = -max_in
             if dot < min_out:
                 out = out + (min_out - dot) * n
                 clipped = True
@@ -300,10 +305,12 @@ class RobotCollisionGuard:
         if dt > 0.0 and normals:
             qf_out = self._full_q(q + out * dt)
             for idx, d0, n in normals:
-                target_d = min(d0 - 5e-5, self._margin + 2e-5)
+                if d0 > self._stop_margin:
+                    continue
+                target_d = min(d0 - 5e-5, self._stop_margin + 2e-5)
                 d_after = self._pair_min_distance(qf_out, (idx,))
                 if d_after < target_d:
-                    out = out + min(0.25, (target_d - d_after) / dt) * n
+                    out = out + min(0.35, (target_d - d_after) / dt) * n
                     clipped = True
 
         return out.astype(qdot.dtype), (pair_name if clipped else None)
