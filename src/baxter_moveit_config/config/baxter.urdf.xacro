@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="baxter">
-    <!-- Import baxter xacro file (controllers are bridged via FollowJointTrajectory in moveit_controllers.yaml) -->
+    <!-- Import baxter xacro file (supports baxter_ros2_control and use_mock_hardware) -->
     <xacro:include filename="$(find baxter_description)/urdf/baxter.urdf.xacro" />
 </robot>
