@@ -54,23 +54,34 @@ def step_joint_positions(
     max_acc=1.2,
     max_lead=0.15,
 ):
-    """Advance `cmd` and `vel` one step toward `targets` with distance-independent speed limits."""
-    for joint, target in targets.items():
-        if joint not in cmd:
-            continue
-        prev = cmd[joint]
-        err = target - prev
-        v_brake = math.sqrt(2.0 * max_acc * abs(err))
-        speed = min(max_vel, v_brake)
-        v_des = speed if err > 0.0 else (-speed if err < 0.0 else 0.0)
-        dv = max(-max_acc * dt, min(max_acc * dt, v_des - vel.get(joint, 0.0)))
-        next_pos = prev + (vel.get(joint, 0.0) + dv) * dt
-        if (target - next_pos) * err <= 0.0:
-            next_pos = target
-        if max_lead > 0.0 and joint in measured:
-            next_pos = max(measured[joint] - max_lead, min(measured[joint] + max_lead, next_pos))
-        cmd[joint] = next_pos
-        vel[joint] = 0.0 if dt <= 0.0 else (next_pos - prev) / dt
+    """Advance `cmd` and `vel` synchronously along the joint-space line toward `targets`."""
+    errs = {j: targets[j] - cmd[j] for j in targets if j in cmd}
+    max_err = max((abs(e) for e in errs.values()), default=0.0)
+    if max_err <= 1e-9:
+        for j in errs:
+            cmd[j] = targets[j]
+            vel[j] = 0.0
+        return cmd
+
+    unit = {j: e / max_err for j, e in errs.items()}
+    u_norm2 = sum(u * u for u in unit.values())
+    v_cur = sum(vel.get(j, 0.0) * u for j, u in unit.items()) / u_norm2
+    v_des = min(max_vel, math.sqrt(2.0 * max_acc * max_err))
+    dv = max(-max_acc * dt, min(max_acc * dt, v_des - v_cur))
+    ds = min(max_err, max(0.0, (v_cur + dv) * dt))
+
+    if max_lead > 0.0:
+        for j, u in unit.items():
+            if j not in measured or abs(u) <= 1e-9:
+                continue
+            bound = measured[j] + (max_lead if u > 0.0 else -max_lead)
+            ds = min(ds, max(0.0, (bound - cmd[j]) / u))
+
+    for j, u in unit.items():
+        prev = cmd[j]
+        next_pos = targets[j] if ds >= max_err - 1e-9 else prev + ds * u
+        cmd[j] = next_pos
+        vel[j] = 0.0 if dt <= 0.0 else (next_pos - prev) / dt
     return cmd
 
 
