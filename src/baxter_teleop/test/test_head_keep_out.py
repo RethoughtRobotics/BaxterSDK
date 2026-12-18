@@ -153,3 +153,39 @@ def test_robot_collision_guard_tangent_and_retreat_performance():
         if step == 85:
             assert kin.tcp(q)[0][1] > p_turn[1] + 0.01
     assert (time.perf_counter() - t0) < 1.0
+
+
+def test_synchronized_tuck_ramp_clears_head_and_screen():
+    import pinocchio as pin
+
+    from baxter_interface import settings
+    from baxter_interface.limb import step_joint_positions
+
+    for arm in ('left', 'right'):
+        guard = RobotCollisionGuard(arm)
+        untuck = np.array(settings.UNTUCK_POSITIONS[arm])
+        tuck = np.array(
+            [-1.0, -2.07, 3.0, 2.55, 0.0, 0.01, 0.0] if arm == 'left' else [1.0, -2.07, -3.0, 2.55, 0.0, 0.01, 0.0],
+        )
+        guard.set_other_arm(settings.UNTUCK_POSITIONS['right' if arm == 'left' else 'left'])
+        head_pairs = [
+            idx
+            for idx, cp in enumerate(guard._geom.collisionPairs)
+            if any(
+                k in (guard._geom.geometryObjects[cp.first].name, guard._geom.geometryObjects[cp.second].name)
+                for k in ('head_0', 'screen_0')
+            )
+            and not any(
+                k in (guard._geom.geometryObjects[cp.first].name, guard._geom.geometryObjects[cp.second].name)
+                for k in ('collision_head_link_1_0', 'collision_head_link_2_0')
+            )
+        ]
+        cmd = {str(i): float(untuck[i]) for i in range(7)}
+        vel = {str(i): 0.0 for i in range(7)}
+        tgt = {str(i): float(tuck[i]) for i in range(7)}
+        for _ in range(500):
+            step_joint_positions(cmd, vel, tgt, dict(cmd), 0.02, max_vel=0.5, max_acc=1.0, max_lead=0.15)
+            q = np.array([cmd[str(i)] for i in range(7)])
+            pin.updateGeometryPlacements(guard._model, guard._data, guard._geom, guard._gdata, guard._full_q(q))
+            min_head = min(float(pin.computeDistance(guard._geom, guard._gdata, i).min_distance) for i in head_pairs)
+            assert min_head > 0.03

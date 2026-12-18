@@ -122,7 +122,7 @@ class Tuck(object):
             angles = [self._arms[limb].joint_angle(joint) for joint in joint_names]
 
             untuck_goal = list(map(diff_check, angles, self._joint_moves['untuck'][limb]))
-            tuck_goal = list(map(diff_check, angles[0:2], self._joint_moves['tuck'][limb][0:2]))
+            tuck_goal = list(map(diff_check, angles[0:4], self._joint_moves['tuck'][limb][0:4]))
 
             if all(untuck_goal):
                 self._arm_state['tuck'][limb] = 'untuck'
