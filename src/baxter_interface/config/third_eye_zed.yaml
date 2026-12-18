@@ -18,8 +18,7 @@
 
     video:
       auto_exposure_gain: true
-      # Fixed white balance: auto drifted with ambient room light, shifting colors in overhead images.
-      # 56 (x100 K) keeps a white tabletop neutral under standard indoor lighting.
+      # Fixed white balance temperature (x100 K).
       auto_whitebalance: false
       whitebalance_temperature: 56
 
