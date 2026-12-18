@@ -30,6 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "baxter_core_msgs/msg/collision_avoidance_state.hpp"
 #include "baxter_core_msgs/msg/joint_command.hpp"
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/hardware_info.hpp"
@@ -107,9 +108,15 @@ private:
     ControlMode active_mode = ControlMode::kPosition;
     ControlMode pending_mode = ControlMode::kPosition;
     rclcpp::Publisher<baxter_core_msgs::msg::JointCommand>::SharedPtr cmd_pub;
+    rclcpp::Subscription<baxter_core_msgs::msg::CollisionAvoidanceState>::SharedPtr collision_sub;
+    bool in_collision = false;
+    std::string collision_summary;
   };
 
   void on_joint_states(const sensor_msgs::msg::JointState::ConstSharedPtr & msg);
+  void on_collision_state(
+    ArmGroup & arm, const char * side,
+    const baxter_core_msgs::msg::CollisionAvoidanceState::ConstSharedPtr & msg);
   void stop_bridge();
   static bool parse_interface(
     const std::string & full_name, std::string & joint, ControlMode & mode);

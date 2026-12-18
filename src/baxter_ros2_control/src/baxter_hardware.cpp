@@ -180,10 +180,26 @@ CallbackReturn BaxterSystemHardware::on_configure(const rclcpp_lifecycle::State 
   if (!left_arm_.indices.empty()) {
     left_arm_.cmd_pub = bridge_node_->create_publisher<baxter_core_msgs::msg::JointCommand>(
       left_command_topic_, rclcpp::QoS(1));
+    left_arm_.in_collision = false;
+    left_arm_.collision_summary.clear();
+    left_arm_.collision_sub =
+      bridge_node_->create_subscription<baxter_core_msgs::msg::CollisionAvoidanceState>(
+      "/robot/limb/left/collision_avoidance_state", state_qos,
+      [this](const baxter_core_msgs::msg::CollisionAvoidanceState::ConstSharedPtr & msg) {
+        on_collision_state(left_arm_, "left", msg);
+      });
   }
   if (!right_arm_.indices.empty()) {
     right_arm_.cmd_pub = bridge_node_->create_publisher<baxter_core_msgs::msg::JointCommand>(
       right_command_topic_, rclcpp::QoS(1));
+    right_arm_.in_collision = false;
+    right_arm_.collision_summary.clear();
+    right_arm_.collision_sub =
+      bridge_node_->create_subscription<baxter_core_msgs::msg::CollisionAvoidanceState>(
+      "/robot/limb/right/collision_avoidance_state", state_qos,
+      [this](const baxter_core_msgs::msg::CollisionAvoidanceState::ConstSharedPtr & msg) {
+        on_collision_state(right_arm_, "right", msg);
+      });
   }
 
   bridge_exec_->add_node(bridge_node_);
@@ -360,6 +376,43 @@ return_type BaxterSystemHardware::perform_command_mode_switch(
   return return_type::OK;
 }
 
+void BaxterSystemHardware::on_collision_state(
+  ArmGroup & arm, const char * side,
+  const baxter_core_msgs::msg::CollisionAvoidanceState::ConstSharedPtr & msg)
+{
+  const bool active_collision = msg->other_arm || !msg->collision_object.empty();
+  if (!active_collision) {
+    if (arm.in_collision && active_.load()) {
+      RCLCPP_INFO(
+        bridge_node_->get_logger(),
+        "Baxter onboard collision avoidance cleared on %s arm", side);
+    }
+    arm.in_collision = false;
+    arm.collision_summary.clear();
+    return;
+  }
+
+  std::string summary;
+  for (std::size_t i = 0; i < msg->collision_object.size(); ++i) {
+    if (i > 0) {
+      summary += ", ";
+    }
+    summary += msg->collision_object[i];
+  }
+  if (msg->other_arm) {
+    summary += summary.empty() ? "other_arm" : ", other_arm";
+  }
+
+  if (active_.load() && (!arm.in_collision || arm.collision_summary != summary)) {
+    RCLCPP_WARN(
+      bridge_node_->get_logger(),
+      "Baxter onboard collision avoidance active on %s arm (%s) - commands may be held back",
+      side, summary.c_str());
+  }
+  arm.in_collision = true;
+  arm.collision_summary = summary;
+}
+
 void BaxterSystemHardware::on_joint_states(
   const sensor_msgs::msg::JointState::ConstSharedPtr & msg)
 {
@@ -483,6 +536,8 @@ void BaxterSystemHardware::stop_bridge()
   joint_state_sub_.reset();
   left_arm_.cmd_pub.reset();
   right_arm_.cmd_pub.reset();
+  left_arm_.collision_sub.reset();
+  right_arm_.collision_sub.reset();
   bridge_exec_.reset();
   bridge_node_.reset();
 }
