@@ -64,11 +64,11 @@ ros2 launch baxter_moveit_config baxter.launch.py
 ### Bringup (VR teleop, kinesthetic teaching, or policy execution)
 
 ```bash
-# VR teleop (defaults from baxter_bringup/config/robot.yaml and baxter_teleop/config/vr.yaml)
-ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
+# Default: hand-guided demos and plan execution (both arms + cuff torque + cameras)
+ros2 launch baxter_bringup robot.launch.py
 
-# Hand-guided demos and policy execution (plan executor + cuff torque)
-ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
+# VR teleop (defaults from baxter_bringup/config/robot.yaml and baxter_teleop/config/vr.yaml)
+ros2 launch baxter_bringup robot.launch.py vr:=true
 ```
 
 See [baxter_bringup/README.md](src/baxter_bringup/README.md) and [baxter_teleop/README.md](src/baxter_teleop/README.md) for configuration options and keyboard teleop usage.

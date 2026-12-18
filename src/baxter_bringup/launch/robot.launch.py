@@ -1,9 +1,9 @@
 """Bringup launch file for Baxter VR teleop, kinesthetic teaching, and policy execution.
 
 Examples:
-    ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
-    ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
-    ros2 launch baxter_bringup robot.launch.py mode:=policy session:=Plug_In_Lamp torque:=true
+    ros2 launch baxter_bringup robot.launch.py
+    ros2 launch baxter_bringup robot.launch.py vr:=true arm:=both
+    ros2 launch baxter_bringup robot.launch.py session:=Plug_In_Lamp torque:=true
 """
 
 import glob
@@ -69,7 +69,12 @@ def load_defaults(
 
 
 def _parse_bool(value: str) -> bool:
-    return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    v = value.strip().lower()
+    if v in ('1', 'true', 'yes', 'on'):
+        return True
+    if v in ('0', 'false', 'no', 'off'):
+        return False
+    raise ValueError(f"Expected boolean ('true' or 'false'), got '{value}'")
 
 
 def _venv_site_packages() -> str | None:
@@ -124,9 +129,7 @@ def build_actions(
         if value != '':
             resolved[key] = value
 
-    mode = resolved['mode'].strip().lower()
-    if mode not in ('vr', 'policy'):
-        raise ValueError(f"mode must be 'vr' or 'policy', got '{mode}'")
+    vr = _parse_bool(resolved['vr'])
 
     arm_arg = resolved['arm'].strip().lower()
     if arm_arg not in ('left', 'right', 'both'):
@@ -146,8 +149,8 @@ def build_actions(
     if camera_type not in ('zed', 'realsense'):
         raise ValueError(f"camera_type must be 'zed' or 'realsense', got '{camera_type}'")
 
-    if mode == 'policy' and swap:
-        raise ValueError('swap:=true is incompatible with mode:=policy')
+    if not vr and swap:
+        raise ValueError('swap:=true requires vr:=true')
 
     if session:
         if not re.match(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$', session):
@@ -157,7 +160,7 @@ def build_actions(
 
     camera_arg = resolved['camera'].strip().lower()
     if camera_arg == 'auto':
-        use_camera = (mode == 'policy' or bool(session)) and not sim
+        use_camera = (not vr or bool(session)) and not sim
     else:
         use_camera = _parse_bool(camera_arg)
 
@@ -201,56 +204,55 @@ def build_actions(
                 )
             )
 
-    if mode in ('vr', 'policy'):
-        env = _teleop_env()
-        for arm in arms:
-            node_args = ['--arm', arm]
-            if mode == 'vr':
-                node_args.extend([
-                    '--input',
-                    'vr',
-                    '--vr-gain',
-                    resolved['vr_gain'],
-                    '--linear-speed',
-                    resolved['vr_linear_speed'],
-                    '--angular-speed',
-                    resolved['vr_angular_speed'],
-                    '--vr-config',
-                    resolved['vr_config'],
-                ])
-                if swap:
-                    node_args.extend(['--swap-hands', 'false'])
-            else:
-                node_args.extend([
-                    '--input',
-                    'plan',
-                    '--vr-config',
-                    'vr_axes_policy.yaml',
-                    '--vr-trigger-topic',
-                    f'/policy/{arm}/trigger',
-                ])
-                if torque:
-                    node_args.append('--torque')
-            if len(arms) == 2:
-                node_args.extend(['--vr-b-button-topic', '/vive/left/b_button', '/vive/right/b_button'])
-            if no_gripper:
-                node_args.append('--no-gripper')
-            if binary_gripper:
-                node_args.extend(['--binary-gripper', binary_gripper])
-            if suppress_ca:
-                node_args.append('--suppress-collision-avoidance')
+    env = _teleop_env()
+    for arm in arms:
+        node_args = ['--arm', arm]
+        if vr:
+            node_args.extend([
+                '--input',
+                'vr',
+                '--vr-gain',
+                resolved['vr_gain'],
+                '--linear-speed',
+                resolved['vr_linear_speed'],
+                '--angular-speed',
+                resolved['vr_angular_speed'],
+                '--vr-config',
+                resolved['vr_config'],
+            ])
+            if swap:
+                node_args.extend(['--swap-hands', 'false'])
+        else:
+            node_args.extend([
+                '--input',
+                'plan',
+                '--vr-config',
+                'vr_axes_policy.yaml',
+                '--vr-trigger-topic',
+                f'/policy/{arm}/trigger',
+            ])
+            if torque:
+                node_args.append('--torque')
+        if len(arms) == 2:
+            node_args.extend(['--vr-b-button-topic', '/vive/left/b_button', '/vive/right/b_button'])
+        if no_gripper:
+            node_args.append('--no-gripper')
+        if binary_gripper:
+            node_args.extend(['--binary-gripper', binary_gripper])
+        if suppress_ca:
+            node_args.append('--suppress-collision-avoidance')
 
-            actions.append(
-                Node(
-                    package='baxter_teleop',
-                    executable='baxter_teleop',
-                    name=f'{arm}_arm_ee_teleop',
-                    arguments=node_args,
-                    additional_env=env,
-                    output='screen',
-                    emulate_tty=True,
-                )
+        actions.append(
+            Node(
+                package='baxter_teleop',
+                executable='baxter_teleop',
+                name=f'{arm}_arm_ee_teleop',
+                arguments=node_args,
+                additional_env=env,
+                output='screen',
+                emulate_tty=True,
             )
+        )
 
     if session:
         rai_dir = _resolve_rethought_ai_dir()
@@ -274,7 +276,7 @@ def build_actions(
 
 def _launch_setup(context, *args, **kwargs):
     keys = (
-        'mode',
+        'vr',
         'arm',
         'camera',
         'camera_type',
@@ -309,9 +311,9 @@ def generate_launch_description():
             description='Path to VR and teleop behavior YAML file (default: baxter_teleop/config/vr.yaml)',
         ),
         DeclareLaunchArgument(
-            'mode',
+            'vr',
             default_value='',
-            description='Operating mode: vr or policy (empty uses config YAML)',
+            description='Enable VR controller teleoperation (default: false, uses plan + cuff torque)',
         ),
         DeclareLaunchArgument(
             'arm',
@@ -336,7 +338,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'torque',
             default_value='',
-            description='With mode:=policy, use torque mode while cuff is held (empty uses config YAML)',
+            description='Use torque mode while cuff is held (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'no_gripper',
@@ -351,7 +353,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'swap',
             default_value='',
-            description='With mode:=vr, stand beside Baxter instead of facing it (empty uses config YAML)',
+            description='With vr:=true, stand beside Baxter instead of facing it (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'suppress_collision_avoidance',

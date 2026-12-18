@@ -27,13 +27,13 @@ Launch with ``baxter_bringup``
    source install/setup.bash
 
    # Both arms (defaults from baxter_bringup/config/robot.yaml and baxter_teleop/config/vr.yaml)
-   ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
+   ros2 launch baxter_bringup robot.launch.py vr:=true
 
    # Single arm
-   ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=left
+   ros2 launch baxter_bringup robot.launch.py vr:=true arm:=left
 
    # Standing beside Baxter instead of facing Baxter
-   ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both swap:=true
+   ros2 launch baxter_bringup robot.launch.py vr:=true swap:=true
 
 Controller Controls
 -------------------

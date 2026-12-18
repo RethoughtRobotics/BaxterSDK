@@ -7,21 +7,21 @@ Unified ROS 2 launch bringup for Baxter teleoperation, kinesthetic teaching, and
 ```bash
 source install/setup.bash
 
-# VR teleoperation (default mode)
-ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
+# Default: hand-guided demos and plan execution (both arms + cuff torque + cameras)
+ros2 launch baxter_bringup robot.launch.py
 
-# Hand-guided demos and policy execution (plan executor + cuff torque)
-ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
+# VR controller teleoperation
+ros2 launch baxter_bringup robot.launch.py vr:=true
 
 # Simulation (skips hardware cameras and bridge assumptions)
-ros2 launch baxter_bringup robot.launch.py mode:=vr sim:=true
+ros2 launch baxter_bringup robot.launch.py sim:=true
 ```
 
 ## Configuration split
 
 Settings are split by ownership across three YAML files:
 
-- `baxter_bringup/config/robot.yaml`: stack composition (`mode`, `arm`, `camera`, `camera_type`, `wrist_cameras`, `session`, `sim`).
+- `baxter_bringup/config/robot.yaml`: stack composition (`vr`, `arm`, `camera`, `camera_type`, `wrist_cameras`, `session`, `sim`).
 - `baxter_teleop/config/vr.yaml`: VR, operator, and policy behavior (`vr_gain`, `vr_linear_speed`, `vr_angular_speed`, `vr_config`, `swap`, `no_gripper`, `binary_gripper`, `suppress_collision_avoidance`, `torque`).
 - `baxter_teleop/config/teleop.yaml`: robot arm physics and joint limits (`output`, `servo_feedback`, `posture_gain`, `joint_accel_scale`, `joint_limits`, `tcp`).
 
@@ -32,7 +32,7 @@ Pass `config:=/path/to/custom.yaml` to override fields from a custom file, or ov
 | Argument | Default (`robot.yaml` / `vr.yaml`) | Description |
 |---|---|---|
 | `config` | `""` | Optional custom YAML file overlaid on `robot.yaml` and `vr.yaml` |
-| `mode` | `vr` | `vr` or `policy` |
+| `vr` | `false` | `false` (default: cuff hand-guiding + plan execution) or `true` (VR controller teleop) |
 | `arm` | `both` | `left`, `right`, or `both` |
 | `sim` | `false` | Simulation mode (`true` disables hardware camera nodes) |
 | `camera` | `auto` | Overhead camera (`auto`, `true`, `false`) |
