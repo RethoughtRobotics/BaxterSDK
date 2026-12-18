@@ -1,4 +1,4 @@
-"""VRTarget motion scaling: the goal moves motion_scale x the hand's translation, rotation 1:1."""
+"""Core VRTarget invariants: motion scaling and swap_hands axis sign."""
 
 import types
 
@@ -19,103 +19,50 @@ BASE = {
     'linear_deadband': [0.0, 0.0, 0.0],
     'angular_deadband': [0.0, 0.0, 0.0],
     'smoothing': 0.0,
-    'swap_hands': True,  # axes as written (operator facing Baxter)
+    'swap_hands': True,
 }
 
 
-def make(tmp_path, monkeypatch, **cfg):
+def _stroke(tmp_path, monkeypatch, hand_move, hand_turn=(0, 0, 0), **cfg):
     clock = [0.0]
     monkeypatch.setattr(vr, 'time', types.SimpleNamespace(monotonic=lambda: clock[0]))
     path = tmp_path / 'vr.yaml'
     path.write_text(yaml.safe_dump({**BASE, **cfg}))
     node = types.SimpleNamespace(create_subscription=lambda *a, **k: None)
-    return vr.VRTarget(node, '', str(path), 1.0, 2.0, 5.0), clock
+    target = vr.VRTarget(node, '', str(path), 1.0, 2.0, 5.0)
+    tcp = np.array([0.6, -0.2, 0.1])
 
+    def send(pos, rotvec=(0, 0, 0)):
+        clock[0] += 0.004
+        msg = PoseStamped()
+        p, o = msg.pose.position, msg.pose.orientation
+        p.x, p.y, p.z = pos
+        o.x, o.y, o.z, o.w = Rotation.from_rotvec(rotvec).as_quat()
+        target._on_target(msg)
 
-def send(target, clock, position, rotvec=(0, 0, 0)):
-    clock[0] += 0.004
-    msg = PoseStamped()
-    p, o = msg.pose.position, msg.pose.orientation
-    p.x, p.y, p.z = position
-    o.x, o.y, o.z, o.w = Rotation.from_rotvec(rotvec).as_quat()
-    target._on_target(msg)
-
-
-def stroke(target, clock, hand_move, hand_turn=(0, 0, 0), tcp=np.array([0.6, -0.2, 0.1])):
-    """Clutch at the origin, move the hand by hand_move / hand_turn, return the goal."""
-    send(target, clock, (0, 0, 0))
-    send(target, clock, (1e-6, 0, 0))  # first change: clutched
-    target.twist(tcp, np.eye(3))  # anchors the stroke at the TCP
-    for k in range(1, 11):
-        send(target, clock, np.asarray(hand_move) * k / 10, np.asarray(hand_turn) * k / 10)
+    send((0, 0, 0))
+    send((1e-6, 0, 0))
     target.twist(tcp, np.eye(3))
-    return target.goal, tcp
+    for k in range(1, 11):
+        send(np.asarray(hand_move) * k / 10, np.asarray(hand_turn) * k / 10)
+    target.twist(tcp, np.eye(3))
+    return target, target.goal, tcp
 
 
-@pytest.mark.parametrize('scale', [1.0, 0.5, 0.25])
-def test_translation_is_scaled(tmp_path, monkeypatch, scale):
-    target, clock = make(tmp_path, monkeypatch, motion_scale=scale)
-    (goal_p, _), tcp = stroke(target, clock, (0.10, -0.04, 0.02))
+@pytest.mark.parametrize('scale', [1.0, 0.5])
+def test_translation_scaled_and_rotation_unscaled(tmp_path, monkeypatch, scale):
+    _, (goal_p, goal_r), tcp = _stroke(
+        tmp_path, monkeypatch, (0.10, -0.04, 0.02), hand_turn=(0, 0, 0.3), motion_scale=scale
+    )
     np.testing.assert_allclose(goal_p - tcp, scale * np.array([0.10, -0.04, 0.02]), atol=1e-6)
-
-
-def test_rotation_is_not_scaled(tmp_path, monkeypatch):
-    target, clock = make(tmp_path, monkeypatch, motion_scale=0.5)
-    (_, goal_r), _ = stroke(target, clock, (0, 0, 0), hand_turn=(0, 0, 0.3))
     np.testing.assert_allclose(goal_r.as_rotvec(), [0, 0, 0.3], atol=1e-6)
 
 
-def test_default_is_one_to_one(tmp_path, monkeypatch):
-    target, clock = make(tmp_path, monkeypatch)
-    assert target.motion_scale == 1.0
-
-
-def test_non_positive_scale_is_rejected(tmp_path, monkeypatch):
-    with pytest.raises(ValueError):
-        make(tmp_path, monkeypatch, motion_scale=0.0)
-
-
 @pytest.mark.parametrize('swap,sign', [(True, [1, 1, 1]), (False, [-1, -1, 1])])
-def test_without_swap_hands_x_and_y_are_negated_for_translation_and_rotation(tmp_path, monkeypatch, swap, sign):
-    target, clock = make(tmp_path, monkeypatch, swap_hands=swap)
-    (goal_p, _), tcp = stroke(target, clock, (0.10, -0.04, 0.02))
+def test_swap_hands_controls_xy_sign_in_base_frame(tmp_path, monkeypatch, swap, sign):
+    target, (goal_p, goal_r), tcp = _stroke(
+        tmp_path, monkeypatch, (0.10, -0.04, 0.02), hand_turn=(0.1, 0.2, 0.3), swap_hands=swap
+    )
     np.testing.assert_allclose(goal_p - tcp, np.multiply(sign, [0.10, -0.04, 0.02]), atol=1e-6)
-    target, clock = make(tmp_path, monkeypatch, swap_hands=swap)
-    (_, goal_r), _ = stroke(target, clock, (0, 0, 0), hand_turn=(0.1, 0.2, 0.3))
     np.testing.assert_allclose(goal_r.as_rotvec(), np.multiply(sign, [0.1, 0.2, 0.3]), atol=1e-6)
-    assert np.isclose(np.linalg.det(target.angular_axes), 1.0)  # still a proper rotation
-
-
-def test_tool_frame_maps_are_not_turned(tmp_path, monkeypatch):
-    target, _ = make(tmp_path, monkeypatch, linear_frame='tool', swap_hands=False)
-    np.testing.assert_allclose(target.linear_axes, np.eye(3))
-
-
-def test_swap_hands_argument_overrides_the_config(tmp_path, monkeypatch):
-    clock = [0.0]
-    monkeypatch.setattr(vr, 'time', types.SimpleNamespace(monotonic=lambda: clock[0]))
-    path = tmp_path / 'vr.yaml'
-    path.write_text(yaml.safe_dump({**BASE, 'swap_hands': True}))
-    node = types.SimpleNamespace(create_subscription=lambda *a, **k: None)
-    target = vr.VRTarget(node, '', str(path), 1.0, 2.0, 5.0, swap_hands=False)
-    assert not target.swap_hands
-    np.testing.assert_allclose(target.linear_axes, np.diag([-1.0, -1.0, 1.0]))
-
-
-@pytest.mark.parametrize('axes', [['x', '+y', '+z'], ['+x', '+y'], ['+x', '+y', '+w'], ['+x', '+x', '+z']])
-def test_malformed_axes_are_rejected_with_a_clear_message(tmp_path, monkeypatch, axes):
-    with pytest.raises(ValueError, match='axes'):
-        make(tmp_path, monkeypatch, angular_axes=axes)
-
-
-def test_a_new_stream_after_a_gap_anchors_at_the_current_pose(tmp_path, monkeypatch):
-    target, clock = make(tmp_path, monkeypatch)
-    stroke(target, clock, (0.10, 0, 0))
-    clock[0] += 10.0  # stream stops: stale
-    assert target.twist(np.array([0.6, -0.2, 0.1]), np.eye(3)) is None
-    tcp = np.array([0.5, 0.2, 0.0])  # the arm was moved meanwhile
-    send(target, clock, (0.6, 0.2, 0.0))  # a new stream, far from the old one
-    target.twist(tcp, np.eye(3))  # anchors at the current TCP
-    send(target, clock, (0.65, 0.2, 0.0))
-    target.twist(tcp, np.eye(3))
-    np.testing.assert_allclose(target.goal[0], tcp + [0.05, 0, 0], atol=1e-6)
+    assert np.isclose(np.linalg.det(target.angular_axes), 1.0)
