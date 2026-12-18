@@ -27,6 +27,5 @@ Topics in this Section
 .. figure:: ../_static/images/overview.png
    :alt: Baxter ROS 2 SDK and Baxter Bridge architecture overview
    :align: center
-   :width: 90%
 
    High-level architecture connecting Baxter's onboard ROS 1 stack to ROS 2 over Zenoh.

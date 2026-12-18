@@ -7,7 +7,6 @@ cartesian teleoperation, policy execution, and MuJoCo simulation.
 .. figure:: _static/images/overview.png
    :alt: Baxter ROS 2 SDK and Baxter Bridge architecture overview
    :align: center
-   :width: 90%
 
    System overview: Baxter Bridge connecting the onboard ROS 1 robot to the ROS 2 SDK.
 
