@@ -50,8 +50,8 @@ def step_joint_positions(
     targets,
     measured,
     dt,
-    max_vel=0.5,
-    max_acc=1.2,
+    max_vel=0.35,
+    max_acc=0.8,
     max_lead=0.15,
 ):
     """Advance `cmd` and `vel` synchronously along the joint-space line toward `targets`."""

@@ -30,7 +30,6 @@
 """Tool to tuck/untuck Baxter's arms to/from the shipping pose."""
 
 import argparse
-import time
 
 import rclpy
 from baxter_core_msgs.msg import CollisionAvoidanceState  # noqa: I100
@@ -39,6 +38,7 @@ from rclpy.utilities import remove_ros_args
 from std_msgs.msg import Bool, Empty
 
 import baxter_interface  # noqa: I100
+from baxter_interface import sync
 from baxter_interface.limb import step_joint_positions
 
 
@@ -134,11 +134,6 @@ class Tuck(object):
             s1 = self._arms[limb].joint_angle(limb + '_s1')
             self._arm_state['flipped'][limb] = s1 <= self._peak_angle
 
-    def _enforce_rate(self, start_time):
-        elapsed = time.time() - start_time
-        if elapsed < self._period:
-            time.sleep(self._period - elapsed)
-
     def _prepare_to_tuck(self):
         self._head = baxter_interface.Head(self._node)
         self._head_centered = False
@@ -148,55 +143,58 @@ class Tuck(object):
 
     def _move_to(self, tuck, disabled):
         for limb in self._limbs:
-            self._arms[limb].set_joint_position_speed(0.5)
+            self._arms[limb].set_joint_position_speed(0.35)
             if disabled[limb]:
                 self._disable_pub[limb].publish(Empty())
 
         cmd = {limb: self._arms[limb].joint_angles() for limb in self._limbs}
         vel = {limb: {j: 0.0 for j in cmd[limb]} for limb in self._limbs}
 
-        def goal_pending():
-            return any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
+        def step():
+            enabled = self._rs.state().enabled
+            if not enabled:
+                self._enable_pub.publish(Bool(data=True))
+            elif not self._head_centered and self._head is not None:
+                self._head.set_pan(0.0, 0.5, timeout=0)
+                self._head_centered = True
+
+            for limb in self._limbs:
+                if disabled[limb]:
+                    self._disable_pub[limb].publish(Empty())
+                if limb in tuck:
+                    measured = self._arms[limb].joint_angles()
+                    if not enabled:
+                        cmd[limb] = measured
+                        vel[limb] = {j: 0.0 for j in measured}
+                        continue
+                    joints = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
+                    joint_names = [f'{limb}_{j}' for j in joints]
+                    target = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
+                    step_joint_positions(
+                        cmd[limb],
+                        vel[limb],
+                        target,
+                        measured,
+                        self._period,
+                        max_vel=0.3,
+                        max_acc=0.6,
+                        max_lead=0.15,
+                    )
+                    self._arms[limb].set_joint_positions(cmd[limb])
+
+        def goal_reached():
+            self._check_arm_state()
+            return all(self._arm_state['tuck'][limb] == goal for limb, goal in tuck.items())
 
         try:
-            while rclpy.ok() and goal_pending():
-                loop_start = time.time()
-
-                rclpy.spin_once(self._node, timeout_sec=0.005)
-
-                enabled = self._rs.state().enabled
-                if not enabled:
-                    self._enable_pub.publish(Bool(data=True))
-                elif not self._head_centered and self._head is not None:
-                    self._head.set_pan(0.0, 0.5, timeout=0)
-                    self._head_centered = True
-
-                for limb in self._limbs:
-                    if disabled[limb]:
-                        self._disable_pub[limb].publish(Empty())
-                    if limb in tuck:
-                        measured = self._arms[limb].joint_angles()
-                        if not enabled:
-                            cmd[limb] = measured
-                            vel[limb] = {j: 0.0 for j in measured}
-                            continue
-                        joints = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
-                        joint_names = [f'{limb}_{j}' for j in joints]
-                        target = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
-                        step_joint_positions(
-                            cmd[limb],
-                            vel[limb],
-                            target,
-                            measured,
-                            self._period,
-                            max_vel=0.5,
-                            max_acc=1.0,
-                            max_lead=0.15,
-                        )
-                        self._arms[limb].set_joint_positions(cmd[limb])
-
-                self._check_arm_state()
-                self._enforce_rate(loop_start)
+            sync.stream_until(
+                self._node,
+                test=goal_reached,
+                timeout=-1.0,
+                rate=1.0 / self._period,
+                raise_on_error=False,
+                body=step,
+            )
         finally:
             for limb in self._limbs:
                 self._arms[limb].set_joint_position_speed(0.3)
@@ -262,12 +260,17 @@ class Tuck(object):
         if not self._done:
             self._node.get_logger().warn('Aborting: Shutting down safely...')
         if any(self._arm_state['collide'].values()):
-            while self._rs.state().enabled and rclpy.ok():
-                loop_start = time.time()
-                rclpy.spin_once(self._node, timeout_sec=0.005)
-                [pub.publish(Empty()) for pub in self._disable_pub.values()]
-                self._enable_pub.publish(Bool(data=False))
-                self._enforce_rate(loop_start)
+            sync.stream_until(
+                self._node,
+                test=lambda: not self._rs.state().enabled,
+                timeout=3.0,
+                rate=1.0 / self._period,
+                raise_on_error=False,
+                body=lambda: (
+                    [pub.publish(Empty()) for pub in self._disable_pub.values()],
+                    self._enable_pub.publish(Bool(data=False)),
+                ),
+            )
 
 
 def main(args=None):
