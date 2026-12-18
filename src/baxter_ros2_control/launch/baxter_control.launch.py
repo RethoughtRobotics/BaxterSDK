@@ -52,7 +52,11 @@ def _launch_setup(context, *args, **kwargs):
     if launch_rsp:
         # On real hardware the baxter-zenoh bridge owns /tf with Baxter's clock; keep this
         # RSP off /tf so it publishes /robot_description without causing TF_OLD_DATA.
-        rsp_remappings = [] if use_mock else [('/tf', 'baxter_rsp/tf'), ('/tf_static', 'baxter_rsp/tf_static')]
+        rsp_remappings = (
+            []
+            if use_mock
+            else [('/tf', 'baxter_rsp/tf'), ('/tf_static', 'baxter_rsp/tf_static')]
+        )
         actions.append(
             Node(
                 package='robot_state_publisher',
