@@ -54,9 +54,9 @@
       </material>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.0 0 0.0"/>
+      <origin rpy="0 -1.57079632679 0" xyz="0 -.00953 -.0347"/>
       <geometry>
-        <sphere radius="0.001"/>
+        <mesh filename="package://baxter_description/meshes/head/H1.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -76,9 +76,9 @@
       </material>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.0 0 0.0"/>
+      <origin rpy="0 -1.57079632679 0" xyz="0 -.00953 -.0347"/>
       <geometry>
-        <sphere radius="0.001"/>
+        <mesh filename="package://baxter_description/meshes/head/H1.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -98,9 +98,9 @@
       </material>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.0 0 0.0"/>
+      <origin rpy="0 -1.57079632679 0" xyz="0 -.00953 -.0347"/>
       <geometry>
-        <sphere radius="0.001"/>
+        <mesh filename="package://baxter_description/meshes/head/H1.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -262,9 +262,9 @@
       </material>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0 0 0.1361"/>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.2722" radius="0.06"/>
+        <mesh filename="package://baxter_description/meshes/upper_shoulder/S0.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -286,7 +286,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.12" radius="0.06"/>
+        <mesh filename="package://baxter_description/meshes/lower_shoulder/S1.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -630,9 +630,9 @@
       </material>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0 0 0.1361"/>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.2722" radius="0.06"/>
+        <mesh filename="package://baxter_description/meshes/upper_shoulder/S0.STL"/>
       </geometry>
     </collision>
     <inertial>
@@ -654,7 +654,7 @@
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.12" radius="0.06"/>
+        <mesh filename="package://baxter_description/meshes/lower_shoulder/S1.STL"/>
       </geometry>
     </collision>
     <inertial>

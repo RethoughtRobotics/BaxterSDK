@@ -54,6 +54,11 @@ def test_robot_collision_guard_allows_untuck_and_blocks_head():
     assert not guard.allows(HOME, near_head)
     assert guard.allows(near_head, HOME)  # retreating is always allowed
 
+    # Folding elbow tightly back toward shoulder spring housing & torso is blocked
+    folded = HOME.copy()
+    folded[1], folded[3] = 0.0, 2.6
+    assert not guard.allows(HOME, folded)
+
 
 def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
     from baxter_teleop.tcp_ik import solve
