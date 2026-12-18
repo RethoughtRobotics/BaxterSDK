@@ -7,10 +7,6 @@ goal       PoseStamped    the pose the TCP is servoed toward, base frame
 tcp        PoseStamped    the measured TCP (kinematics.tcp_pose), base frame
 key        String         each key read, as typed
 steering   Bool           a cuff squeeze shares control with the playing plan (--torque)
-
-and, outside /teleop:
-/kinesthetic/{arm}/active  Bool  the cuff is held on the playing plan
-/kinesthetic/{arm}/offset  TwistStamped  TCP offset from the plan, base frame
 config     String         the session's settings as JSON, latched
 """
 
@@ -48,8 +44,6 @@ class Telemetry:
         self._tcp = node.create_publisher(PoseStamped, ns + 'tcp', 10)
         self._key = node.create_publisher(String, ns + 'key', 10)
         self._steering = node.create_publisher(Bool, ns + 'steering', 10)
-        self._kinesthetic = node.create_publisher(Bool, f'/kinesthetic/{arm}/active', 10)
-        self._kinesthetic_offset = node.create_publisher(TwistStamped, f'/kinesthetic/{arm}/offset', 10)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._config = node.create_publisher(String, ns + 'config', latched)
 
@@ -86,20 +80,6 @@ class Telemetry:
     def steering(self, active):
         """A squeeze shares control with the plan now, so the policy keeps running through it."""
         self._steering.publish(Bool(data=bool(active)))
-
-    def kinesthetic(self, active, offset):
-        """Whether the cuff steers the plan now, and that correction as a TCP offset from the plan (6,)."""
-        self._correction(self._kinesthetic, self._kinesthetic_offset, active, offset)
-
-    def _correction(self, flag, offset_publisher, active, offset):
-        """A correction's flag, and its offset as a base-frame TwistStamped: linear the translation (m),
-        angular the rotation vector (rad)."""
-        flag.publish(Bool(data=bool(active)))
-        msg = TwistStamped()
-        msg.header.stamp, msg.header.frame_id = self._now(), 'base'
-        t = msg.twist
-        t.linear.x, t.linear.y, t.linear.z, t.angular.x, t.angular.y, t.angular.z = (float(x) for x in offset)
-        offset_publisher.publish(msg)
 
     def config(self, config):
         self._config.publish(String(data=json.dumps(config, indent=1, default=str)))

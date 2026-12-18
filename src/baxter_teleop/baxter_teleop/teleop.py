@@ -20,7 +20,7 @@ import baxter_interface
 from baxter_external_devices.getch import getch
 from baxter_interface.speed_gate import JC_VELOCITY
 
-from .differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
+from .differential_ik import BoundedLeastSquaresIK
 from .inputs.cuff import Cuff
 from .inputs.keyboard import KeyboardTarget, twist_from_key
 from .inputs.vr import VRController
@@ -72,7 +72,6 @@ class Teleop:
         arm='right',
         node=None,
         output=DEFAULTS['output'],
-        ik='bounded',
         posture_gain=DEFAULTS['posture_gain'],
         joint_accel_scale=DEFAULTS['joint_accel_scale'],
         servo_feedback=None,
@@ -95,8 +94,6 @@ class Teleop:
         loop (torque_executor.py in the baxter-zenoh bridge container), which owns the arm and the cuff: the teleop never commands Baxter."""
         if arm not in ('left', 'right'):
             raise ValueError("arm must be 'left' or 'right'")
-        if ik not in ('dls', 'bounded'):
-            raise ValueError("ik must be 'dls' or 'bounded'")
         if frame not in ('tool', 'base'):
             raise ValueError("frame must be 'tool' or 'base'")
         if output not in ('velocity', 'raw', 'raw_id', 'replay'):
@@ -145,7 +142,7 @@ class Teleop:
                 raise ValueError(f"tcp offset must be 'measured', 'urdf' or [x, y, z], got {offset.tolist()}")
             self.kinematics.tcp_offset = offset
 
-        self.ik = (BoundedLeastSquaresIK if ik == 'bounded' else DampedLeastSquaresIK)(
+        self.ik = BoundedLeastSquaresIK(
             dt=self.dt,
             damping=0.1,
             singular_threshold=0.1,

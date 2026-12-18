@@ -19,8 +19,6 @@ Safety, in this order of precedence:
   - The setpoint never leads the last measured arm by more than max_lead per joint (0.3 rad: a
     backstop for a blocked arm, above the ~0.24 rad that 200 ms of raw-mode joint lag at
     1.2 rad/s produces in normal motion).
-  - What is sent, offset included, never exceeds the joint velocity and acceleration limits (Limiter): the
-    generator's path keeps within them by construction, the offset does not, and the sum is what moves the arm.
 RAW_POSITION_MODE bypasses Baxter's collision avoidance.
 """
 
@@ -40,52 +38,12 @@ JERK_FACTOR = 10.0
 RATE = 200.0  # Hz, setpoints per second: ~2.7 per control cycle (~75 Hz)
 
 
-class Limiter:
-    """The last stage before Baxter: follows its target no faster than `velocity` and no harder than
-    `acceleration`, per joint. Each period it moves at the target's own rate plus what closes the error left
-    from the period before, that error closed no faster than it can still be stopped on (discrete bang-bang
-    braking), so a target within the limits passes unchanged and a jump is crossed at the limits without
-    overshoot. It only ever lags its target. Bounds (low, high), the lead backstop's, are braked for in the same
-    way, so a target that stops dead on them (the generator held to the arm) is not run past: they can only slow
-    it, so though they move with the measured arm they never push it."""
-
-    def __init__(self, velocity, acceleration, dt):
-        self.vmax, self.amax, self.dt = np.asarray(velocity, float), np.asarray(acceleration, float), dt
-        self.state, self._target = None, None
-
-    def reset(self, position):
-        zero = np.zeros(len(self.vmax))
-        self.state, self._target = Setpoint(np.array(position, float), zero, zero), np.array(position, float)
-
-    def _stoppable(self, distance):
-        """The fastest speed that still stops within `distance` (>= 0), braking at the limit each period."""
-        a, dt = self.amax, self.dt
-        return a * dt * (np.sqrt(0.25 + 2.0 * np.maximum(distance, 0.0) / (a * dt * dt)) - 0.5)
-
-    def step(self, target, low=-np.inf, high=np.inf):
-        target = np.asarray(target, float)
-        q, v, dt, a = self.state.position, self.state.velocity, self.dt, self.amax
-        error = self._target - q  # left from the period before: zero while it follows
-        stoppable = self._stoppable(np.abs(error))
-        wanted = (target - self._target) / dt + np.clip(error / dt, -stoppable, stoppable)
-        wanted = np.clip(
-            wanted, -np.minimum(self.vmax, self._stoppable(q - low)), np.minimum(self.vmax, self._stoppable(high - q))
-        )
-        change = np.clip(wanted - v, -a * dt, a * dt)
-        self.state, self._target = Setpoint(q + (v + change) * dt, v + change, change / dt), target
-        return self.state
-
-
 class RawPositionOutput:
     """Fixed-rate setpoint stream fed by a velocity target; publishing is delegated to `send`.
 
     `send(setpoint)` is called once per period while active (from the stream thread, or from
     tick() in tests), under the lock, so it must be quick (a publish). Thread-safe:
     command()/stop() may be called from the control loop while the stream runs.
-
-    `offset`, if set, is called each period with the period and the generator's setpoint and returns a
-    joint offset and its rate (unused: the Limiter's velocity is sent), added to what is sent (inputs/steer.py), as the replay stream does. The
-    generator, and so `position` that the pose servo closes on, never carries it: the servo would undo it.
     """
 
     def __init__(self, generator: JointSetpointGenerator, send, max_lead=0.3, stale_after=0.1, clock=time.monotonic):
@@ -100,12 +58,8 @@ class RawPositionOutput:
         self._measured = None
         self._thread = None
         self._running = False
-        self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
-        self.guard = None  # collision guard (allows(q_from, q_to) -> bool): freezes setpoint if blocked
-        self._added = None  # the offset sent with the last setpoint
+        self.guard = None  # collision guard: freezes setpoint if blocked
         self._sent = None  # the last position sent
-        limits = generator.limits
-        self.limiter = Limiter(limits.velocity, limits.acceleration, generator.dt)
 
     @property
     def active(self) -> bool:
@@ -125,7 +79,7 @@ class RawPositionOutput:
 
     @property
     def commanded(self) -> np.ndarray | None:
-        """The position last sent, offset included, or None while inactive."""
+        """The position last sent, or None while inactive."""
         with self._lock:
             return None if not self._active or self._sent is None else self._sent.copy()
 
@@ -137,7 +91,6 @@ class RawPositionOutput:
         with self._lock:
             if not self._active:
                 self.generator.reset(measured_position)
-                self.limiter.reset(measured_position)
                 self._active = True
             self.generator.set_target_velocity(velocity)
             self._measured = np.asarray(measured_position, dtype=float)
@@ -147,9 +100,7 @@ class RawPositionOutput:
         """Stop streaming now; the caller holds the arm (e.g. Limb.exit_control_mode())."""
         with self._lock:
             self._active = False
-            self._added = self._sent = None
-            if self.offset is not None:
-                self.offset.reset()
+            self._sent = None
 
     def tick(self) -> Setpoint | None:
         """One period: step the setpoint and send it. Returns it, or None while inactive."""
@@ -159,30 +110,14 @@ class RawPositionOutput:
             if self.clock() - self._last_command > self.stale_after:
                 self.generator.set_target_velocity(np.zeros(self.generator.dof))
             setpoint = self.generator.step()
-            # the arm the generator should lead: the measured one, less what the offset moved it by
-            reference = self._measured if self._added is None else self._measured - self._added
-            if self.generator.hold_within(reference, self.max_lead):
+            if self.generator.hold_within(self._measured, self.max_lead):
                 setpoint = self.generator.state
-            target = setpoint.position
-            if self.offset is not None:
-                added, _ = self.offset(self.generator.dt, setpoint.position)
-                target = target + added
-            low, high = self.generator.limits.position_low, self.generator.limits.position_high
-            lead = self._measured - self.max_lead, self._measured + self.max_lead
-            limited = self.limiter.step(np.clip(target, low, high), *lead)
-            # the inverse dynamics feedforward takes the generator's jerk-limited acceleration: the limiter's is
-            # its velocity change over one 5 ms period, so any ripple in the offset reaches Baxter as torque chatter
-            setpoint = Setpoint(limited.position, limited.velocity, setpoint.acceleration)
             prev = self._sent if self._sent is not None else self._measured
             if self.guard is not None and not self.guard.allows(prev, setpoint.position):
                 hold = np.asarray(prev if prev is not None else self._measured, dtype=float)
                 self.generator.reset(hold)
-                self.limiter.reset(hold)
                 zero = np.zeros_like(hold)
                 setpoint = Setpoint(hold, zero, zero)
-                self._added = None
-            elif self.offset is not None:
-                self._added = setpoint.position - self.generator.state.position
             self._sent = setpoint.position
             # Sent under the lock: once stop() returns, no raw setpoint can follow the caller's
             # position hold (it would put the arm back in raw mode at a stale setpoint).

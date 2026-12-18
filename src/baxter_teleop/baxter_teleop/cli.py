@@ -102,13 +102,6 @@ def parser():
         "RAW_POSITION_MODE, 'raw_id' raw plus inverse dynamics feedforward (raw modes bypass collision avoidance)",
     )
     p.add_argument(
-        '--ik',
-        choices=['dls', 'bounded'],
-        default='bounded',
-        help="IK: 'bounded' (default) least squares with joint limits as hard bounds, so a joint at its "
-        "limit no longer stops the hand; 'dls' scales the whole motion to a stop at a limit",
-    )
-    p.add_argument(
         '--servo-feedback',
         choices=['measured', 'setpoint'],
         default=None,
@@ -191,7 +184,6 @@ def main(argv=None):
         torque=args.torque,
         suppress_collision_avoidance=args.suppress_collision_avoidance,
         output=args.output,
-        ik=args.ik,
         posture_gain=args.posture_gain,
         joint_accel_scale=args.joint_accel_scale,
         servo_feedback=args.servo_feedback,

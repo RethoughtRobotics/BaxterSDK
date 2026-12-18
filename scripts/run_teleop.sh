@@ -297,14 +297,6 @@ fi
 PROMPT
 fi
 
-# The correction plot (cuff, correction, commanded torques) runs beside the record pane for its life; not with --no-viz.
-if [[ -z "$NO_VIZ" && -n "${DISPLAY:-}" ]]; then
-    plot_arm=both
-    if (( ${#ARM_LIST[@]} == 1 )) && [[ -n "${ARM_LIST[0]/given/$GIVEN_ARM}" ]]; then plot_arm="${ARM_LIST[0]/given/$GIVEN_ARM}"; fi
-    sed -i "/^trap cleanup_prompt EXIT$/a (source '${SCRIPT_DIR}/env.sh' \&\& exec '${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop.diagnostics.correction_plot --arm ${plot_arm}) > /dev/null 2>\&1 \& VIZ_PIDS+=(\$!)" \
-        "${RUN_DIR}/record_prompt.sh"
-fi
-
 if [[ -n "${DISPLAY:-}" ]] && command -v terminator >/dev/null; then
     # Teleop on top (one pane per arm, left arm on the left, first one focused), the record pane below.
     {

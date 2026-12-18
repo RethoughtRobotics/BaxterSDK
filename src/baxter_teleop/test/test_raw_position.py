@@ -7,7 +7,6 @@ import pytest
 
 from baxter_teleop.outputs.raw_position import (
     JointCommandPublisher,
-    Limiter,
     RawPositionOutput,
     TorqueTargetPublisher,
     WhileHeld,
@@ -173,87 +172,6 @@ def test_sink_without_inverse_dynamics_sends_only_the_position(ros_msgs):
     node = FakeNode()
     JointCommandPublisher(node, 'right', NAMES, NAMES, inverse_dynamics=False)
     assert list(node.publishers) == ['/robot/limb/right/joint_command']
-
-
-class Steer:
-    """A stand-in for inputs.steer.CuffSteer: a fixed joint offset, and whether it was reset."""
-
-    def __init__(self, added):
-        self.added, self.resets = np.asarray(added, float), 0
-
-    def __call__(self, period, q_plan):
-        return self.added, np.zeros(7)
-
-    def reset(self):
-        self.resets += 1
-
-
-def test_an_offset_is_sent_but_never_enters_the_setpoint_the_servo_closes_on():
-    output, sent, clock = make(stale_after=10.0)
-    output.offset = Steer(np.r_[0.05, np.zeros(6)])
-    output.command(np.zeros(7), Q0)
-    ticks(output, clock, 100)  # the limiter takes the 0.05 rad step in about 0.22 s
-    assert np.allclose(sent[-1].position, Q0 + [0.05, 0, 0, 0, 0, 0, 0])  # Baxter gets the offset
-    assert np.allclose(output.position, Q0)  # the pose servo does not: it would undo it
-    assert np.allclose(output.commanded, sent[-1].position)  # steering checks the arm against this
-    output.stop()
-    assert output.offset.resets == 1 and output.commanded is None
-
-
-def test_an_arm_steered_off_by_the_offset_does_not_move_the_setpoint():
-    """max_lead compares the setpoint with the arm less the offset: a steered arm is not a blocked one, so
-    the plan plays exactly as without steering."""
-
-    def run(added):
-        output, sent, clock = make(max_lead=0.1, stale_after=10.0)
-        output.offset = Steer(added)
-        output.command(np.full(7, 0.5), Q0)
-        planned = []
-        for _ in range(80):
-            ticks(output, clock, 1)
-            output.command(np.full(7, 0.5), sent[-1].position)  # the arm follows what is sent
-            planned.append(output.position)
-        return np.array(planned)
-
-    steered = run(np.r_[0.3, np.zeros(6)])  # steered further than max_lead
-    assert np.allclose(steered, run(np.zeros(7)))
-
-
-def test_a_jumping_offset_never_takes_what_is_sent_past_the_velocity_and_acceleration_limits():
-    output, sent, clock = make(stale_after=10.0, max_lead=10.0)
-    rng = np.random.default_rng(0)
-    steer = Steer(np.zeros(7))
-    output.offset = steer
-    output.command(np.full(7, 1.0), Q0)  # the plan moves too
-    for _ in range(400):
-        steer.added = rng.uniform(-0.3, 0.3, 7) if rng.random() < 0.05 else steer.added
-        ticks(output, clock, 1)
-    q = np.array([setpoint.position for setpoint in sent])
-    v = np.diff(q, axis=0) / DT
-    assert np.all(np.abs(v) <= VEL + 1e-9)
-    assert np.all(np.abs(np.diff(v, axis=0)) / DT <= ACC + 1e-6)
-
-
-def test_the_limiter_reaches_a_reachable_target_at_once_and_stops_on_a_far_one_without_overshoot():
-    limiter = Limiter(VEL, ACC, DT)
-    limiter.reset(np.zeros(7))
-    assert np.allclose(limiter.step(np.full(7, 1e-5)).position, 1e-5)  # within one period's reach
-    limiter.reset(np.zeros(7))
-    path = np.array([limiter.step(np.full(7, 0.5)).position for _ in range(600)])
-    assert np.all(path <= 0.5 + 1e-3) and np.allclose(path[-1], 0.5, atol=1e-6)
-
-
-def test_the_feedforward_acceleration_is_the_generators_however_the_offset_ripples():
-    output, sent, clock = make(stale_after=10.0, max_lead=10.0)
-    rng = np.random.default_rng(1)
-    steer = Steer(np.zeros(7))
-    output.offset = steer
-    output.command(np.full(7, 1.0), Q0)
-    for _ in range(200):
-        steer.added = rng.normal(0.0, 1e-4, 7)  # sensor-level ripple in the offset
-        ticks(output, clock, 1)
-    assert np.all(np.abs([setpoint.acceleration for setpoint in sent]) <= ACC + 1e-6)
-    assert np.allclose(sent[-1].acceleration, output.generator.state.acceleration)
 
 
 def test_torque_target_carries_the_setpoint_and_the_torque_its_motion_takes(ros_msgs):
