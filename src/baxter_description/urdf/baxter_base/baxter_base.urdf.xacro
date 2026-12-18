@@ -23,6 +23,12 @@
         <mesh filename="package://baxter_description/meshes/torso/base_link_collision.STL"/>
       </geometry>
     </collision>
+    <collision name="torso_handle_ring">
+      <origin rpy="0 0 0" xyz="0 0 -0.13"/>
+      <geometry>
+        <cylinder length="0.05" radius="0.25"/>
+      </geometry>
+    </collision>
     <inertial>
       <origin rpy="0 0 0" xyz="0.000000 0.000000 0.000000"/>
       <mass value="35.336455"/>
