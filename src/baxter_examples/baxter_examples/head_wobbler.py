@@ -55,13 +55,13 @@ class Wobbler(object):
         self._node.get_logger().info('Running. Ctrl-c to quit')
 
     def clean_shutdown(self):
-        """Move the head to neutral and disable the robot on exit."""
+        """Move the head to neutral on exit and restore initial enable state."""
         self._node.get_logger().info('Exiting example...')
         try:
             self.set_neutral()
         except BaseException:
             pass
-        if self._rs.state().enabled:
+        if not self._init_state and self._rs.state().enabled:
             self._node.get_logger().info('Disabling robot...')
             self._rs.disable(self._node)
 
