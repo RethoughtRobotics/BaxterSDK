@@ -255,8 +255,9 @@ if [[ -n "$CAMERA" ]] && ! third_eye_running; then
     CAMERA_LOG="${XDG_RUNTIME_DIR:-/tmp}/baxter_teleop/third_eye.log"
     mkdir -p "$(dirname "$CAMERA_LOG")"
     if [[ "$CAMERA_TYPE" == realsense ]]; then
+        THIRD_EYE_YAML="$(ros2 pkg prefix baxter_interface)/share/baxter_interface/config/third_eye.yaml"
         setsid bash -c "source '${SCRIPT_DIR}/env.sh' && exec ros2 launch realsense2_camera rs_launch.py camera_namespace:=cameras camera_name:=third_eye \
-            config_file:='${WS_DIR}/install/baxter_interface/share/baxter_interface/config/third_eye.yaml'" \
+            config_file:='${THIRD_EYE_YAML}'" \
             > "$CAMERA_LOG" 2>&1 < /dev/null &
     elif [[ "$CAMERA_TYPE" == zed ]]; then
         setsid bash -c "source '${SCRIPT_DIR}/env.sh' && exec ros2 launch baxter_interface third_eye_zed.launch.py" \

@@ -34,8 +34,7 @@ from baxter_core_msgs.msg import (
     HeadPanCommand,
     HeadState,
 )
-import baxter_dataflow
-from baxter_interface import settings
+from baxter_interface import settings, sync
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool
@@ -74,7 +73,7 @@ class Head(object):
             HeadState, state_topic, self._on_head_state, qos
         )
 
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             self._node,
             lambda: len(self._state) != 0,
             timeout=5.0,
@@ -149,7 +148,7 @@ class Head(object):
         self._pub_pan.publish(msg)
 
         if not timeout == 0:
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 lambda: abs(self.pan() - angle) <= settings.HEAD_PAN_ANGLE_TOLERANCE,
                 timeout=timeout,
@@ -170,7 +169,7 @@ class Head(object):
 
         if not timeout == 0:
             # Wait for nod to initiate
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 test=self.nodding,
                 timeout=timeout,
@@ -180,7 +179,7 @@ class Head(object):
             )
 
             # Wait for nod to complete
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 test=lambda: not self.nodding(),
                 timeout=timeout,

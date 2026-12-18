@@ -33,8 +33,7 @@ from baxter_core_msgs.msg import (
     EndpointState,
     JointCommand,
 )
-import baxter_dataflow
-from baxter_interface import settings
+from baxter_interface import settings, sync
 from baxter_interface.speed_gate import SpeedGate
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
@@ -155,14 +154,14 @@ class Limb(object):
             self.name.capitalize(),
             joint_state_topic,
         )
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node, lambda: len(self.joint_angles()) > 0, timeout_msg=err_msg
         )
         err_msg = ('%s limb init failed to get current endpoint_state from %s') % (
             self.name.capitalize(),
             ns + 'endpoint_state',
         )
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node, lambda: len(self.endpoint_pose()) > 0, timeout_msg=err_msg
         )
 
@@ -500,7 +499,7 @@ class Limb(object):
 
         diffs = [genf(j, a) for j, a in positions.items() if j in cmd]
         self.set_joint_positions(filtered_cmd())
-        return baxter_dataflow.wait_for(
+        return sync.wait_for(
             self._node,
             test=lambda: (
                 callable(test) and test() or (all(diff() < threshold for diff in diffs))

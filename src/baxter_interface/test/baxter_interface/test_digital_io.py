@@ -42,14 +42,14 @@ class TestDigitalIO(unittest.TestCase):
 
     def test_timeout_zero_does_not_wait(self):
         node, _ = _make_node()
-        with patch.object(digital_io.baxter_dataflow, 'wait_for') as wait_for:
+        with patch.object(digital_io.sync, 'wait_for') as wait_for:
             io = DigitalIO('left_lower_cuff', node, timeout=0)
         wait_for.assert_not_called()
         self.assertIsNone(io.state)
 
     def test_default_waits_for_the_first_state(self):
         node, _ = _make_node()
-        with patch.object(digital_io.baxter_dataflow, 'wait_for') as wait_for:
+        with patch.object(digital_io.sync, 'wait_for') as wait_for:
             DigitalIO('left_lower_cuff', node)
         self.assertEqual(wait_for.call_args.kwargs['timeout'], 2.0)
 

@@ -22,7 +22,11 @@ if [[ -z "${ROS_DISTRO:-}" ]]; then
 fi
 set +u  # ROS setup scripts read unset variables
 source "/opt/ros/${ROS_DISTRO}/setup.bash"
-source "${BAXTER_WS}/install/setup.bash"
+if [[ -f "${BAXTER_WS}/install/setup.bash" ]]; then
+    source "${BAXTER_WS}/install/setup.bash"
+elif [[ -f "${BAXTER_WS}/.install_${ROS_DISTRO}/setup.bash" ]]; then
+    source "${BAXTER_WS}/.install_${ROS_DISTRO}/setup.bash"
+fi
 set -u
 # Same middleware as the teleop; ROS_DOMAIN_ID kept as exported (unset = 0).
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp ZENOH_ROUTER_CHECK_ATTEMPTS=-1

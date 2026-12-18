@@ -31,7 +31,7 @@ from baxter_core_msgs.msg import (
     AnalogIOState,
     AnalogOutputCommand,
 )
-import baxter_dataflow
+from baxter_interface import sync
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -73,7 +73,7 @@ class AnalogIO(object):
             AnalogIOState, topic_base + '/state', self._on_io_state, qos
         )
 
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node,
             lambda: len(self._state.keys()) != 0,
             timeout=2.0,
@@ -120,7 +120,7 @@ class AnalogIO(object):
         self._pub_output.publish(cmd)
 
         if not timeout == 0:
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 test=lambda: self.state() == value,
                 timeout=timeout,

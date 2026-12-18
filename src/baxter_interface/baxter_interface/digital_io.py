@@ -32,7 +32,7 @@ from baxter_core_msgs.msg import (
     DigitalIOState,
     DigitalOutputCommand,
 )
-import baxter_dataflow
+from baxter_interface import sync
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -71,7 +71,7 @@ class DigitalIO(object):
         self._pub_output = None
         self._callback_group = MutuallyExclusiveCallbackGroup()
 
-        self.state_changed = baxter_dataflow.Signal()
+        self.state_changed = sync.Signal()
 
         type_ns = '/robot/' + self._component_type
         topic_base = type_ns + '/' + self._id
@@ -92,7 +92,7 @@ class DigitalIO(object):
 
         self._command_topic, self._qos = type_ns + '/command', qos
         if timeout:
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 lambda: self._state is not None,
                 timeout=timeout,
@@ -163,7 +163,7 @@ class DigitalIO(object):
         self._pub_output.publish(cmd)
 
         if not timeout == 0:
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 self._node,
                 test=lambda: self.state == value,
                 timeout=timeout,
