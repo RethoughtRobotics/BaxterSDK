@@ -128,8 +128,9 @@ class RobotCollisionGuard:
     """URDF + SRDF collision guard for raw teleop: blocks head, torso, and arm collisions.
 
     Reuses Baxter's official URDF collision geometry and MoveIt SRDF disabled pairs via Pinocchio,
-    filtering out opposite-arm gripper-down pairs (below `{arm}_wrist`) so hands can work closely
-    for bimanual grasps while keeping head, screen, torso, and upper/forearm safety active.
+    filtering out opposite-arm `w2`-down pairs (wrist, hand, and gripper against each other) so hands
+    can work closely for bimanual grasps while keeping each gripper collided against the head, screen,
+    torso, and the opposite arm's upper/forearm links.
     """
 
     def __init__(self, arm, margin=0.02, self_collision=True, exempt_grippers=True):
@@ -151,8 +152,8 @@ class RobotCollisionGuard:
             prefix = 'l_' if side == 'left' else 'r_'
             return obj_name.startswith(side + '_') or obj_name.startswith(prefix + 'gripper')
 
-        def is_gripper(obj_name):
-            return 'gripper' in obj_name or obj_name.startswith('left_hand') or obj_name.startswith('right_hand')
+        def is_w2_down(obj_name):
+            return 'gripper' in obj_name or '_wrist' in obj_name or '_hand' in obj_name
 
         kept = []
         for cp in list(self._geom.collisionPairs):
@@ -163,7 +164,7 @@ class RobotCollisionGuard:
             other_involved = is_arm(n1, other) or is_arm(n2, other)
             if other_involved and not self_collision:
                 continue
-            if exempt_grippers and other_involved and is_gripper(n1) and is_gripper(n2):
+            if exempt_grippers and other_involved and is_w2_down(n1) and is_w2_down(n2):
                 continue
             kept.append(cp)
 
