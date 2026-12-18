@@ -140,11 +140,12 @@ class RobotCollisionGuard:
         if arm not in ('left', 'right'):
             raise ValueError(f"arm must be 'left' or 'right', got {arm}")
         self.arm = arm
+        self._margin = float(margin)
         other = 'right' if arm == 'left' else 'left'
         xml = load_baxter_urdf_xml()
         pkg_dirs, srdf_path = _resolve_baxter_paths()
         self._model = pin.buildModelFromXML(xml)
-        self._geom = pin.buildGeomFromUrdfString(self._model, xml, pin.GeometryType.COLLISION, pkg_dirs)
+        self._geom = pin.buildGeomFromUrdfString(self._model, xml, pin.GeometryType.COLLISION, package_dirs=pkg_dirs)
         self._geom.addAllCollisionPairs()
         pin.removeCollisionPairs(self._model, self._geom, srdf_path)
 
@@ -214,9 +215,61 @@ class RobotCollisionGuard:
         return float(min(r.min_distance for r in self._gdata.distanceResults))
 
     def allows(self, q_from, q_to):
-        """Allow `q_to` when collision-free, or when already inside a margin and strictly moving out."""
+        """Allow `q_to` when collision-free, or when already inside a margin and not moving deeper."""
         if self.is_clear(q_to):
             return True
         if q_from is None:
             return False
-        return self.min_distance(q_to) > self.min_distance(q_from)
+        return self.min_distance(q_to) >= self.min_distance(q_from) - 1e-4
+
+    def project(self, q, qdot, dt):
+        """Project `qdot` to avoid stepping deeper into collisions while allowing tangent sliding.
+
+        Returns `(qdot_safe, pair_label)` where `pair_label` is None when unclipped.
+        """
+        q = np.asarray(q, dtype=float)
+        qdot = np.asarray(qdot, dtype=float)
+        q_next = q + qdot * dt
+        if self.is_clear(q_next):
+            return qdot, None
+        qf = self._full_q(q)
+        pin.computeDistances(self._model, self._data, self._geom, self._gdata, qf)
+        active = sorted(
+            ((r.min_distance, i) for i, r in enumerate(self._gdata.distanceResults) if r.min_distance < self._margin),
+            key=lambda item: item[0],
+        )
+        if not active:
+            pin.computeDistances(self._model, self._data, self._geom, self._gdata, self._full_q(q_next))
+            active = sorted(
+                ((r.min_distance, i) for i, r in enumerate(self._gdata.distanceResults) if r.min_distance < self._margin),
+                key=lambda item: item[0],
+            )
+        if not active:
+            return qdot, None
+
+        cp = self._geom.collisionPairs[active[0][1]]
+        pair_name = f'{self._geom.geometryObjects[cp.first].name} <-> {self._geom.geometryObjects[cp.second].name}'
+        out = qdot.copy()
+        eps = 1e-4
+        clipped = False
+        for d_cur, idx in active[:2]:
+            pin.framesForwardKinematics(self._model, self._data, qf)
+            pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata)
+            d0 = pin.computeDistance(self._geom, self._gdata, idx).min_distance
+            grad = np.zeros(len(self._arm_iq), dtype=float)
+            for j, iq in enumerate(self._arm_iq):
+                q_eps = qf.copy()
+                q_eps[iq] += eps
+                pin.framesForwardKinematics(self._model, self._data, q_eps)
+                pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata)
+                grad[j] = (pin.computeDistance(self._geom, self._gdata, idx).min_distance - d0) / eps
+            norm = float(np.linalg.norm(grad))
+            if norm <= 1e-6:
+                continue
+            n = grad / norm
+            dot = float(np.dot(n, out))
+            min_out = max(0.0, min(0.25, 4.0 * (0.5 * self._margin - d_cur)))
+            if dot < min_out:
+                out = out + (min_out - dot) * n
+                clipped = True
+        return out.astype(qdot.dtype), (pair_name if clipped else None)

@@ -83,3 +83,34 @@ def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
     q_l_tip, _ = solve(left_kin, HOME, np.array([0.65, 0.02, 0.25]), Rotation.from_euler('xyz', [np.pi / 2, 0, 0]))
     guard.set_other_arm(q_r_tip)
     assert guard.allows(HOME, q_l_tip)
+
+
+def test_robot_collision_guard_projects_inward_motion_and_lets_retreat_pass():
+    from baxter_teleop.tcp_ik import solve
+    from scipy.spatial.transform import Rotation
+
+    kin = ArmKinematics('left')
+    guard = RobotCollisionGuard('left')
+    near_head, _ = solve(kin, HOME, np.array([0.25, 0.10, 0.68]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    # Pushing deeper toward head gets projected so minimum distance does not drop
+    inward = (near_head - HOME) * 2.0
+    safe, pair = guard.project(near_head, inward, 0.01)
+    assert pair is not None
+    assert guard.min_distance(near_head + safe * 0.01) >= guard.min_distance(near_head) - 1e-4
+    # Pulling outward away from head passes unclipped or increases clearance immediately
+    outward = (HOME - near_head) * 2.0
+    safe_out, _ = guard.project(near_head, outward, 0.01)
+    assert guard.min_distance(near_head + safe_out * 0.01) > guard.min_distance(near_head)
+
+
+def test_vr_target_clamp_lead_prevents_goal_windup_at_wall():
+    from types import SimpleNamespace
+    from baxter_teleop.inputs.vr import VRTarget
+
+    target = VRTarget.__new__(VRTarget)
+    target.linear_frame = 'base'
+    target.goal = (np.array([0.50, 0.0, 0.50]), None)
+    target.reference = (np.array([0.30, 0.0, 0.50]), None, np.zeros(3), None)
+    target.clamp_lead(np.array([0.30, 0.0, 0.50]), max_lead=0.03)
+    p0_new = target.reference[0]
+    assert np.allclose(p0_new, [0.13, 0.0, 0.50], atol=1e-6)  # 0.20 m lead pulled to 0.03 m ahead of tcp
