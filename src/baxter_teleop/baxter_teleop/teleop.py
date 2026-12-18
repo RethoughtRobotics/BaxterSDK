@@ -6,6 +6,7 @@ and an output stage (outputs/) sends them to the arm. `python -m baxter_teleop` 
 """
 
 import os
+import sys
 import time
 
 import numpy as np
@@ -13,6 +14,7 @@ import rclpy
 from rclpy.executors import SingleThreadedExecutor, TimeoutException
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Empty
 
 import baxter_interface
 from baxter_external_devices.getch import getch
@@ -87,6 +89,7 @@ class Teleop:
         max_delta_jump=0.300,
         gripper_step=2.0,
         torque=False,
+        suppress_collision_avoidance=False,
     ):
         """`torque`: the raw output's setpoints go to /robot/limb/{arm}/torque_target for the robot-side torque
         loop (torque_executor.py in the baxter-zenoh bridge container), which owns the arm and the cuff: the teleop never commands Baxter."""
@@ -116,7 +119,13 @@ class Teleop:
         self.executor.add_node(self.node)
         self.limb = baxter_interface.Limb(arm, node=self.node)
         self.limb.set_joint_position_speed(1.0)
-        self.key_source = getch  # (timeout) -> character or None; key_replay swaps in recorded keys
+        self._suppress_pub = None
+        self._suppress_timer = None
+        if suppress_collision_avoidance:
+            self._suppress_pub = self.node.create_publisher(Empty, f'/robot/limb/{arm}/suppress_collision_avoidance', 1)
+            self._suppress_timer = self.node.create_timer(0.1, lambda: self._suppress_pub.publish(Empty()))
+            self.node.get_logger().warn(f'Collision avoidance suppressed on {arm} arm while teleop runs')
+        self.key_source = getch if sys.stdin.isatty() else (lambda timeout: time.sleep(max(timeout, 0.0)))
         self.telemetry = Telemetry(self.node, arm, self.joint_names)
         self.gripper = self._connect_gripper(arm)  # baxter_interface.Gripper, or None without one
         self.gripper_step = float(gripper_step)  # % per [ or ] keypress
