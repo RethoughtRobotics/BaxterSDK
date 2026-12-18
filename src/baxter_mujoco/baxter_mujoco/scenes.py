@@ -21,27 +21,22 @@ THIRD_EYES = {name: cam for name, cam in LAB['third_eye'].items() if isinstance(
 THIRD_EYE = LAB['third_eye']['camera']  # the one the lab uses now
 CUP_RADIUS, CUP_HEIGHT, CUP_WALL = 0.03, 0.09, 0.004  # m
 CONTAINER_HALF, CONTAINER_HEIGHT, CONTAINER_WALL = 0.06, 0.05, 0.005  # m: 12 cm square inside
-# Where real cups were grasped (x 0.46 to 0.95, y -0.20 to 0.44) and released (x 0.42 to 0.94, y -0.28
-# to 0.36), capped at the sim arm's reach: its fingers are 4.5 cm shorter than the real ones, and every
-# failed attempt of the first 60-episode run had the cup (x 0.872 or more) or the container (0.883 or
-# more) beyond 0.87 m.
+# Grasp and placement workspace bounds, capped at the simulated arm's reach.
 REACH_X = 0.87  # m
 CUP_RANGE = ((0.46, REACH_X), (-0.20, 0.44))  # m, base frame
 CONTAINER_RANGE = ((0.42, REACH_X), (-0.28, 0.36))  # m, base frame
 MIN_SEPARATION = 0.18  # m between cup and container centres
-# Placement regions along x, split across the table (base frame): OOD is the third of the table nearest
-# the robot, ID the rest, out to the arm's reach. Both objects lie wholly inside the region named.
+# Placement regions along x, split across the table (base frame): OOD is the third nearest
+# the robot, ID the rest out to the arm's reach. Both objects lie wholly inside the region named.
 TABLE_X = (TABLE_CENTER[0] - TABLE_HALF[0], TABLE_CENTER[0] + TABLE_HALF[0])  # m
 OOD_X = TABLE_X[0] + (TABLE_X[1] - TABLE_X[0]) / 3  # m, the ID/OOD line
 REGIONS = {'id': (OOD_X, REACH_X), 'ood': (TABLE_X[0], OOD_X)}  # m, x from .. to
-DEFAULT_CUP, DEFAULT_CONTAINER = (0.85, 0.17), (0.69, -0.12)  # m, base frame: the real medians
+DEFAULT_CUP, DEFAULT_CONTAINER = (0.85, 0.17), (0.69, -0.12)  # m, base frame
 BLUE, RED = '0.12 0.32 0.85 1', '0.85 0.12 0.10 1'
-# The cup's colours (/sim/cup_color): blue as demonstrated; the others are conditions the
-# demonstrations never show (red as the container, black).
+# Available cup colors (/sim/cup_color).
 CUP_COLORS = {'blue': BLUE, 'red': RED, 'black': '0.05 0.05 0.05 1'}
-# Lighting randomisation for data generation, around the lab's (lab.toml): per light a position offset
-# (which moves its shadows), an intensity scale, a colour tint and whether it casts shadows; and the
-# ambient level. /sim/lighting carries [ambient scale, then per light dx dy dz scale r g b shadow].
+# Lighting randomisation around the base lighting config (lab.toml): per light position offset,
+# intensity scale, colour tint and shadow toggle, plus ambient level (/sim/lighting).
 LIGHT_OFFSET = (0.3, 0.3, 0.2)  # m, +- in base x y z
 LIGHT_SCALE = (0.6, 1.6)  # shadows from faint to clear, never darker than the lit table
 LIGHT_TINT = (0.85, 1.15)  # per colour channel
@@ -248,7 +243,7 @@ def build_cup_scene(env, third_eye=THIRD_EYE):
             geom.attrib.pop('material', None)
             geom.set('rgba', _f(LAB['table']['rgba']))
         elif 'leg' in (geom.get('name') or ''):
-            geom.set('rgba', '0 0 0 0')  # the legs are sized for the old table
+            geom.set('rgba', '0 0 0 0')  # hide legs when resizing tabletop geometry
     world.append(_cup('cup'))
     world.append(_container('container'))
     world.append(_camera('third_eye', THIRD_EYES[third_eye], pb, Rb))
