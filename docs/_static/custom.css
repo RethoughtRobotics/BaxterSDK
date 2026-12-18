@@ -20,6 +20,8 @@
 }
 
 .rst-content .figure img {
+    max-width: 100%;
+    height: auto;
     border: 1px solid #e5e7eb;
     border-radius: 6px;
     padding: 6px;
