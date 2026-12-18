@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="baxter_ros2_control" params="name:=baxter use_mock_hardware:=false">
+    <xacro:macro name="baxter_arm_joint" params="joint_name">
+      <joint name="${joint_name}">
+        <command_interface name="position"/>
+        <command_interface name="velocity"/>
+        <command_interface name="effort"/>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+        <state_interface name="effort"/>
+      </joint>
+    </xacro:macro>
+
+    <ros2_control name="${name}" type="system">
+      <hardware>
+        <xacro:if value="${use_mock_hardware}">
+          <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:unless value="${use_mock_hardware}">
+          <plugin>baxter_ros2_control/BaxterSystemHardware</plugin>
+          <param name="joint_states_topic">/robot/joint_states</param>
+          <param name="left_command_topic">/robot/limb/left/joint_command</param>
+          <param name="right_command_topic">/robot/limb/right/joint_command</param>
+        </xacro:unless>
+      </hardware>
+
+      <xacro:baxter_arm_joint joint_name="left_s0"/>
+      <xacro:baxter_arm_joint joint_name="left_s1"/>
+      <xacro:baxter_arm_joint joint_name="left_e0"/>
+      <xacro:baxter_arm_joint joint_name="left_e1"/>
+      <xacro:baxter_arm_joint joint_name="left_w0"/>
+      <xacro:baxter_arm_joint joint_name="left_w1"/>
+      <xacro:baxter_arm_joint joint_name="left_w2"/>
+
+      <xacro:baxter_arm_joint joint_name="right_s0"/>
+      <xacro:baxter_arm_joint joint_name="right_s1"/>
+      <xacro:baxter_arm_joint joint_name="right_e0"/>
+      <xacro:baxter_arm_joint joint_name="right_e1"/>
+      <xacro:baxter_arm_joint joint_name="right_w0"/>
+      <xacro:baxter_arm_joint joint_name="right_w1"/>
+      <xacro:baxter_arm_joint joint_name="right_w2"/>
+    </ros2_control>
+  </xacro:macro>
+</robot>

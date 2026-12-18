@@ -1,0 +1,9 @@
+<library path="baxter_ros2_control">
+  <class name="baxter_ros2_control/BaxterSystemHardware"
+         type="baxter_ros2_control::BaxterSystemHardware"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>
+      ros2_control SystemInterface bridging /robot/joint_states and /robot/limb/*/joint_command.
+    </description>
+  </class>
+</library>
