@@ -523,7 +523,13 @@ class Teleop:
         if self.gripper is not None and self.gripper.type() == 'electric' and not self.gripper.calibrated():
             self.node.get_logger().info('Calibrating the gripper...')
             self._calibrate_gripper()
+        self._home_pub = None
         if home_button:  # Baxter's navigator buttons bounce on release: a press counts 0.2 s after one
+            from std_msgs.msg import Empty
+
+            topics = [b_button_topic] if isinstance(b_button_topic, str) else list(b_button_topic or ())
+            if topics and (len(topics) == 1 or self.arm == 'right'):
+                self._home_pub = self.node.create_publisher(Empty, topics[-1], 10)
             self._home_button = baxter_interface.DigitalIO(home_button, self.node, timeout=0, debounce=0.2)
             self._home_button.state_changed.connect(self._on_home_button)
         self._cuff = Cuff(self.node, self.arm)
@@ -591,6 +597,10 @@ class Teleop:
     def _on_home_button(self, pressed):
         if pressed:
             self._home_requested = True
+            if self._home_pub is not None:
+                from std_msgs.msg import Empty
+
+                self._home_pub.publish(Empty())
 
     def close(self):
         """Stop the raw output's stream thread, if any, shut down our executor, and destroy the node."""
