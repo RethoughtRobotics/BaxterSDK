@@ -132,7 +132,7 @@ class BaxterInterface:
         :param timeout_msg: Message attached to the TimeoutError if exceeded.
         :param body: Optional callable invoked each iteration.
         """
-        sync.wait_for(
+        sync.stream_until(
             self._node,
             condition,
             timeout=timeout,

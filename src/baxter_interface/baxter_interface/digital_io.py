@@ -70,6 +70,7 @@ class DigitalIO(object):
         self._released = -float('inf')  # when the state last went False
         self._pub_output = None
         self._callback_group = MutuallyExclusiveCallbackGroup()
+        self._ready = sync.ReadyFlag()
 
         self.state_changed = sync.Signal()
 
@@ -92,9 +93,9 @@ class DigitalIO(object):
 
         self._command_topic, self._qos = type_ns + '/command', qos
         if timeout:
-            sync.wait_for(
+            sync.wait_ready(
                 self._node,
-                lambda: self._state is not None,
+                self._ready,
                 timeout=timeout,
                 timeout_msg=f'Failed to get current digital_io state from {topic_base}',
             )
@@ -106,6 +107,7 @@ class DigitalIO(object):
             self._is_output = not msg.is_input_only
         old_state = self._state
         self._state = new_state
+        self._ready.trigger()
 
         # trigger signal if changed, a press only once debounce has passed
         if old_state is not None and old_state != new_state:
@@ -163,7 +165,7 @@ class DigitalIO(object):
         self._pub_output.publish(cmd)
 
         if not timeout == 0:
-            sync.wait_for(
+            sync.stream_until(
                 self._node,
                 test=lambda: self.state == value,
                 timeout=timeout,

@@ -26,7 +26,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""Executor-safe ROS 2 synchronization primitives and weak-reference signals."""
+"""Event-driven ROS 2 synchronization, async timers, and weak-reference signals."""
 
 from __future__ import annotations
 
@@ -44,14 +44,14 @@ from rclpy.task import Future
 
 
 class Signal:
-    """Lightweight weak-reference signal for state-change callbacks."""
+    """Weak-reference callback dispatcher for component state-change events."""
 
     def __init__(self) -> None:
         self._functions: WeakSet[Callable[..., Any]] = WeakSet()
         self._methods: WeakKeyDictionary[Any, set[Callable[..., Any]]] = WeakKeyDictionary()
 
     def __call__(self, *args: Any, **kwargs: Any) -> None:
-        """Invoke all connected callbacks with the given arguments."""
+        """Invoke all connected callbacks."""
         for fn in list(self._functions):
             fn(*args, **kwargs)
         for obj, functions in list(self._methods.items()):
@@ -61,9 +61,7 @@ class Signal:
     def connect(self, slot: Callable[..., Any]) -> None:
         """Register a function or bound method callback."""
         if inspect.ismethod(slot):
-            if slot.__self__ not in self._methods:
-                self._methods[slot.__self__] = set()
-            self._methods[slot.__self__].add(slot.__func__)
+            self._methods.setdefault(slot.__self__, set()).add(slot.__func__)
         else:
             self._functions.add(slot)
 
@@ -76,42 +74,73 @@ class Signal:
             self._functions.discard(slot)
 
 
-def sleep_ros(
+class ReadyFlag:
+    """Event/Future latch triggered directly by subscription callbacks without polling."""
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self._future: Future | None = None
+        self._lock = threading.Lock()
+
+    def is_set(self) -> bool:
+        """Return True once triggered."""
+        return self._event.is_set()
+
+    def trigger(self) -> None:
+        """Mark ready and wake any Future or Event waiter immediately."""
+        with self._lock:
+            self._event.set()
+            if self._future is not None and not self._future.done():
+                self._future.set_result(True)
+
+    def await_once(self, node: Node, timeout: float) -> bool:
+        """Block cleanly until trigger() runs or timeout expires without polling."""
+        if self._event.is_set():
+            return True
+        notimeout = timeout < 0.0 or timeout == float('inf')
+        sec = None if notimeout else timeout
+        if getattr(node, 'executor', None) is None:
+            with self._lock:
+                if self._event.is_set():
+                    return True
+                done: Future = Future()
+                self._future = done
+            try:
+                rclpy.spin_until_future_complete(node, done, timeout_sec=sec)
+            finally:
+                with self._lock:
+                    self._future = None
+            return self._event.is_set()
+        return self._event.wait(timeout=sec)
+
+
+def wait_ready(
     node: Node,
-    seconds: float,
-    callback_group: CallbackGroup | None = None,
-) -> None:
-    """
-    Sleep ``seconds`` on the node's ROS clock without deadlocking executors.
-
-    Uses ``rclpy.spin_until_future_complete`` with a one-shot timer when ``node``
-    is not attached to an executor, or wakes a ``threading.Event`` from a timer
-    when an executor is already spinning ``node``.
-    """
-    if seconds <= 0.0 or not rclpy.ok():
-        return
-    if getattr(node, 'executor', None) is None:
-        done: Future = Future()
-        timer = node.create_timer(
-            seconds,
-            lambda: None if done.done() else done.set_result(None),
-            callback_group=callback_group,
-        )
-        try:
-            rclpy.spin_until_future_complete(node, done, timeout_sec=seconds * 2.0 + 0.1)
-        finally:
-            node.destroy_timer(timer)
-        return
-
-    woke = threading.Event()
-    timer = node.create_timer(seconds, woke.set, callback_group=callback_group)
-    try:
-        woke.wait(timeout=seconds * 2.0 + 0.1)
-    finally:
-        node.destroy_timer(timer)
+    ready: ReadyFlag,
+    timeout: float = 2.0,
+    timeout_msg: str = 'timeout expired',
+    raise_on_error: bool = True,
+) -> bool:
+    """Wait event-driven until subscription callback sets ``ready``."""
+    if ready.is_set():
+        return True
+    if not rclpy.ok():
+        if raise_on_error:
+            raise OSError(errno.ESHUTDOWN, 'ROS Shutdown')
+        return False
+    if ready.await_once(node, timeout):
+        return True
+    if not rclpy.ok():
+        if raise_on_error:
+            raise OSError(errno.ESHUTDOWN, 'ROS Shutdown')
+        return False
+    if raise_on_error:
+        raise OSError(errno.ETIMEDOUT, timeout_msg)
+    node.get_logger().warning(timeout_msg)
+    return False
 
 
-def wait_for(
+def stream_until(
     node: Node,
     test: Callable[[], bool],
     timeout: float = 1.0,
@@ -121,13 +150,7 @@ def wait_for(
     body: Callable[[], Any] | None = None,
     callback_group: CallbackGroup | None = None,
 ) -> bool:
-    """
-    Wait until ``test()`` evaluates true using ROS timers instead of ``spin_once``.
-
-    When ``node`` is attached to an active executor, drives checks on a timer
-    and waits on a ``threading.Event``; otherwise resolves a ``Future`` with
-    ``rclpy.spin_until_future_complete``.
-    """
+    """Stream periodic commands on a ROS timer until ``test()`` succeeds or times out."""
     if test():
         return True
     if not rclpy.ok():
@@ -136,75 +159,76 @@ def wait_for(
         return False
 
     interval = 1.0 / rate
-    notimeout = (timeout < 0.0) or timeout == float('inf')
+    notimeout = timeout < 0.0 or timeout == float('inf')
     deadline = None if notimeout else time.monotonic() + timeout
     wait_guard = None if notimeout else timeout + max(0.5, interval * 5.0)
-    result: dict[str, Any] = {'ok': False, 'err': None}
+    state: dict[str, Any] = {'ok': False, 'err': None}
+    woke = threading.Event()
+    done: Future | None = Future() if getattr(node, 'executor', None) is None else None
 
-    def evaluate(is_done: Callable[[], bool], mark_done: Callable[[bool], None]) -> None:
-        if is_done():
+    def complete(ok: bool, err: OSError | None = None) -> None:
+        state['ok'], state['err'] = ok, err
+        woke.set()
+        if done is not None and not done.done():
+            done.set_result(ok)
+
+    def on_tick() -> None:
+        if woke.is_set():
             return
         if not rclpy.ok():
-            result['err'] = OSError(errno.ESHUTDOWN, 'ROS Shutdown')
-            mark_done(False)
-            return
-        if test():
-            result['ok'] = True
-            mark_done(True)
-            return
-        if deadline is not None and time.monotonic() > deadline:
-            result['err'] = OSError(errno.ETIMEDOUT, timeout_msg)
-            mark_done(False)
-            return
-        if callable(body):
+            complete(False, OSError(errno.ESHUTDOWN, 'ROS Shutdown'))
+        elif test():
+            complete(True)
+        elif deadline is not None and time.monotonic() > deadline:
+            complete(False, OSError(errno.ETIMEDOUT, timeout_msg))
+        elif callable(body):
             body()
 
-    def check_uncompleted(timed_out_if_incomplete: bool) -> None:
-        if result['err'] is not None or result['ok']:
-            return
-        if not rclpy.ok():
-            result['err'] = OSError(errno.ESHUTDOWN, 'ROS Shutdown')
-        elif test():
-            result['ok'] = True
-        elif timed_out_if_incomplete or (deadline is not None and time.monotonic() >= deadline):
-            result['err'] = OSError(errno.ETIMEDOUT, timeout_msg)
-
-    if getattr(node, 'executor', None) is None:
-        done: Future = Future()
-        timer = node.create_timer(
-            interval,
-            lambda: evaluate(done.done, done.set_result),
-            callback_group=callback_group,
-        )
-        try:
-            evaluate(done.done, done.set_result)
-            if not done.done():
-                rclpy.spin_until_future_complete(node, done, timeout_sec=wait_guard)
-        finally:
-            node.destroy_timer(timer)
-        if not done.done():
-            check_uncompleted(timed_out_if_incomplete=False)
-    else:
-        woke = threading.Event()
-        timer = node.create_timer(
-            interval,
-            lambda: evaluate(woke.is_set, lambda _ok: woke.set()),
-            callback_group=callback_group,
-        )
-        try:
-            evaluate(woke.is_set, lambda _ok: woke.set())
-            if not woke.is_set():
-                woke.wait(timeout=wait_guard)
-        finally:
-            node.destroy_timer(timer)
+    timer = node.create_timer(interval, on_tick, callback_group=callback_group)
+    try:
+        on_tick()
         if not woke.is_set():
-            check_uncompleted(timed_out_if_incomplete=True)
+            if done is not None:
+                rclpy.spin_until_future_complete(node, done, timeout_sec=wait_guard)
+            else:
+                woke.wait(timeout=wait_guard)
+    finally:
+        node.destroy_timer(timer)
 
-    err = result['err']
-    if err is not None:
+    if not woke.is_set() and state['err'] is None:
+        if not rclpy.ok():
+            state['err'] = OSError(errno.ESHUTDOWN, 'ROS Shutdown')
+        elif test():
+            state['ok'] = True
+        elif deadline is not None and time.monotonic() >= deadline:
+            state['err'] = OSError(errno.ETIMEDOUT, timeout_msg)
+
+    if state['err'] is not None:
         if raise_on_error:
-            raise err
-        if getattr(err, 'errno', None) == errno.ETIMEDOUT:
+            raise state['err']
+        if getattr(state['err'], 'errno', None) == errno.ETIMEDOUT:
             node.get_logger().warning(timeout_msg)
         return False
-    return bool(result['ok'])
+    return bool(state['ok'])
+
+
+async def run_timer(
+    node: Node,
+    period: float,
+    step: Callable[[], bool],
+    callback_group: CallbackGroup | None = None,
+) -> None:
+    """Run ``step()`` on a ROS timer in an async callback until ``step()`` returns False."""
+    done: Future = Future()
+
+    def on_tick() -> None:
+        if not done.done() and (not rclpy.ok() or not step()):
+            done.set_result(None)
+
+    timer = node.create_timer(period, on_tick, callback_group=callback_group)
+    try:
+        on_tick()
+        if not done.done():
+            await done
+    finally:
+        node.destroy_timer(timer)

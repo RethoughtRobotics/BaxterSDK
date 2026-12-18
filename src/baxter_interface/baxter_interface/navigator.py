@@ -74,6 +74,7 @@ class Navigator(object):
         self._id = location
         self._state = None
         self._callback_group = MutuallyExclusiveCallbackGroup()
+        self._ready = sync.ReadyFlag()
         self.button0_changed = sync.Signal()
         self.button1_changed = sync.Signal()
         self.button2_changed = sync.Signal()
@@ -101,8 +102,8 @@ class Navigator(object):
         self._outer_led_idx = 1
 
         init_err_msg = f'Navigator init failed to get current state from {nav_state_topic}'
-        sync.wait_for(
-            self._node, lambda: self._state is not None, timeout_msg=init_err_msg
+        sync.wait_ready(
+            self._node, self._ready, timeout=1.0, timeout_msg=init_err_msg
         )
 
     @property
@@ -158,6 +159,7 @@ class Navigator(object):
     def _on_state(self, msg):
         if not self._state:
             self._state = msg
+            self._ready.trigger()
             try:
                 self._inner_led_idx = self._state.light_names.index('inner')
             except ValueError:

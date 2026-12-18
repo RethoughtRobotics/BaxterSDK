@@ -40,7 +40,6 @@ from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 import numpy as np
 from rcl_interfaces.msg import SetParametersResult
-import rclpy
 from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from std_msgs.msg import UInt16
@@ -59,7 +58,7 @@ class JointTrajectoryActionServer(object):
         self._dyn = self._load_params(node)
         self._ns = 'robot/limb/' + limb
         self._fjt_ns = limb + '_arm/follow_joint_trajectory'
-        self._goal_lock = threading.Lock()
+        self._goal_seq = 0
         self._cb_group = ReentrantCallbackGroup()
         self._action_name = self._node.get_name()
         self._limb = baxter_interface.Limb(limb, self._node)
@@ -481,11 +480,11 @@ class JointTrajectoryActionServer(object):
             'accelerations': acceleration_flag,
         }
 
-    def _on_trajectory_action(self, goal_handle):
-        with self._goal_lock:
-            return self._execute_trajectory_action(goal_handle)
+    async def _on_trajectory_action(self, goal_handle):
+        self._goal_seq += 1
+        return await self._execute_trajectory_action(goal_handle, self._goal_seq)
 
-    def _execute_trajectory_action(self, goal_handle):
+    async def _execute_trajectory_action(self, goal_handle, seq):
         result = FollowJointTrajectory.Result()
         goal = goal_handle.request
         joint_names = list(goal.trajectory.joint_names)
@@ -556,16 +555,25 @@ class JointTrajectoryActionServer(object):
         if start_time == 0.0:
             start_time = self._node.get_clock().now().nanoseconds * 1e-9
 
-        while self._node.get_clock().now().nanoseconds * 1e-9 < start_time and rclpy.ok():
-            sync.sleep_ros(self._node, 0.001, self._cb_group)
+        await sync.run_timer(
+            self._node,
+            0.001,
+            lambda: self._node.get_clock().now().nanoseconds * 1e-9 < start_time,
+            self._cb_group,
+        )
 
-        _period = 1.0 / self._control_rate
+        period = 1.0 / self._control_rate
+        failed = False
 
-        now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
-        while now_from_start < pnt_times[-1] and rclpy.ok() and self.robot_is_enabled():
-            _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
-            now = _iter_start
-            now_from_start = now - start_time
+        def follow_step() -> bool:
+            nonlocal failed
+            now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
+            if (
+                seq != self._goal_seq
+                or now_from_start >= pnt_times[-1]
+                or not self.robot_is_enabled()
+            ):
+                return False
             idx = bisect.bisect(pnt_times, now_from_start)
             # Calculate percentage of time passed in this interval
             if idx >= num_points:
@@ -588,13 +596,14 @@ class JointTrajectoryActionServer(object):
                 joint_names, point, start_time, dimensions_dict, goal_handle, result
             )
             self._update_feedback(deepcopy(point), joint_names, now_from_start, goal_handle)
-            # Release the Mutex
             if not command_executed:
-                return result
-            _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
-            if _remaining > 0.0:
-                sync.sleep_ros(self._node, _remaining, self._cb_group)
-            now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
+                failed = True
+                return False
+            return True
+
+        await sync.run_timer(self._node, period, follow_step, self._cb_group)
+        if failed:
+            return result
 
         last = trajectory_points[-1]
         last_time = pnt_times[-1]
@@ -614,22 +623,27 @@ class JointTrajectoryActionServer(object):
                 return False
             return True
 
-        now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
-        while (
-            now_from_start < (last_time + self._goal_time)
-            and rclpy.ok()
-            and self.robot_is_enabled()
-        ):
-            _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
+        def hold_step() -> bool:
+            nonlocal failed
+            now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
+            if (
+                seq != self._goal_seq
+                or now_from_start >= (last_time + self._goal_time)
+                or not self.robot_is_enabled()
+            ):
+                return False
             if not self._command_joints(
                 joint_names, last, start_time, dimensions_dict, goal_handle, result
             ):
-                return result
+                failed = True
+                return False
             now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
             self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
-            _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
-            if _remaining > 0.0:
-                sync.sleep_ros(self._node, _remaining, self._cb_group)
+            return True
+
+        await sync.run_timer(self._node, period, hold_step, self._cb_group)
+        if failed:
+            return result
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
         self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
