@@ -156,9 +156,8 @@ cd '${WS_DIR}' \
 record_cmd() {
     local exporter_cmd="" joined=""
     if [[ -n "$SESSION" ]]; then
-        local arms config=configs/baxter_inpainted.yaml dataset="${SESSION}_measured_lead6_inpainted"
+        local arms config=configs/baxter.yaml dataset="${SESSION}_measured_lead6_inpainted"
         arms=$(IFS=,; echo "${ARM_LIST[*]/given/$GIVEN_ARM}")
-        (( ${#ARM_LIST[@]} > 1 )) && config=configs/baxter_bimanual.yaml
         # the folder first: the exporter starts before the recorder makes it, and refuses a missing session
         exporter_cmd="mkdir -p recorder/data/$(printf %q "$SESSION") recorder/data/datasets; \
   adapt lerobot recorder/data/$(printf %q "$SESSION") --config ${config} --arms ${arms} --labels measured \
