@@ -7,7 +7,7 @@ Bridge is running.
 Prerequisites
 -------------
 
-- Baxter is powered on and booted (eyes visible on the head display).
+- Baxter is powered on and finished booting.
 - The Baxter Bridge container is running.
 - You have sourced the workspace in your terminal:
 
