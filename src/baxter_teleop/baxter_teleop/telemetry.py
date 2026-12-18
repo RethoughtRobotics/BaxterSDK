@@ -6,15 +6,11 @@ ik         JointState     joints used (position), IK joint velocities (velocity)
 goal       PoseStamped    the pose the TCP is servoed toward, base frame
 tcp        PoseStamped    the measured TCP (kinematics.tcp_pose), base frame
 key        String         each key read, as typed
-takeover   Bool           the operator's VR overrides a policy's target (--takeover), every VR cycle
-nudging    Bool           the operator nudges a policy's target (--takeover nudge), every VR cycle
-correction_offset  TwistStamped  the nudge offset added to the policy's goal (inputs.vr.Nudge), base
-           frame: linear the translation (m), angular the rotation vector (rad); every VR cycle
+steering   Bool           a cuff squeeze shares control with the playing plan (--torque)
 
-and, outside /teleop, the steered cuff's correction (--steer, inputs/steer.py), every cycle:
-/kinesthetic/{arm}/active  Bool  the cuff is squeezed and steers a playing plan
-/kinesthetic/{arm}/offset  TwistStamped  that correction as a TCP offset from the plan (CuffSteer.tcp_offset),
-           in correction_offset's format
+and, outside /teleop:
+/kinesthetic/{arm}/active  Bool  the cuff is held on the playing plan
+/kinesthetic/{arm}/offset  TwistStamped  TCP offset from the plan, base frame
 config     String         the session's settings as JSON, latched
 """
 
@@ -51,10 +47,7 @@ class Telemetry:
         self._goal = node.create_publisher(PoseStamped, ns + 'goal', 10)
         self._tcp = node.create_publisher(PoseStamped, ns + 'tcp', 10)
         self._key = node.create_publisher(String, ns + 'key', 10)
-        self._takeover = node.create_publisher(Bool, ns + 'takeover', 10)
-        self._nudging = node.create_publisher(Bool, ns + 'nudging', 10)
         self._steering = node.create_publisher(Bool, ns + 'steering', 10)
-        self._offset = node.create_publisher(TwistStamped, ns + 'correction_offset', 10)
         self._kinesthetic = node.create_publisher(Bool, f'/kinesthetic/{arm}/active', 10)
         self._kinesthetic_offset = node.create_publisher(TwistStamped, f'/kinesthetic/{arm}/offset', 10)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -90,16 +83,9 @@ class Telemetry:
     def key(self, key):
         self._key.publish(String(data=key))
 
-    def takeover(self, active):
-        self._takeover.publish(Bool(data=bool(active)))
-
     def steering(self, active):
-        """A squeeze steers the plan now, so the policy keeps its run through it (inputs/steer.py)."""
+        """A squeeze shares control with the plan now, so the policy keeps running through it."""
         self._steering.publish(Bool(data=bool(active)))
-
-    def nudge(self, active, offset):
-        """Whether the operator nudges now, and the offset added to the policy's goal (6,)."""
-        self._correction(self._nudging, self._offset, active, offset)
 
     def kinesthetic(self, active, offset):
         """Whether the cuff steers the plan now, and that correction as a TCP offset from the plan (6,)."""

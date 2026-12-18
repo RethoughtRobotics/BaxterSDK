@@ -1,4 +1,4 @@
-"""The command line: policy chains (--input plan, --torque, --takeover) and invalid combinations."""
+"""The command line: --input plan with --torque and invalid combinations."""
 
 import os
 import types
@@ -49,12 +49,9 @@ def run(monkeypatch):
     return main
 
 
-TARGET = ('--input', 'vr', '--vr-topic', '/policy/left/target')
-
-
-@pytest.mark.parametrize('chain', [TARGET, ('--input', 'plan')])
-def test_torque_reaches_both_policy_chains(run, chain):
-    init_kw, spun = run(*chain, '--torque')
+def test_plan_and_torque_reach_teleop(run):
+    init_kw, spun = run('--input', 'plan', '--torque')
+    assert init_kw['output'] == 'replay'
     assert init_kw['torque'] is True
     assert spun is not None
 
@@ -62,11 +59,10 @@ def test_torque_reaches_both_policy_chains(run, chain):
 @pytest.mark.parametrize(
     'argv',
     [
-        ('--input', 'vr', '--takeover'),  # no policy --vr-topic
-        ('--input', 'plan', '--takeover'),
-        (*TARGET, '--output', 'velocity', '--torque'),
+        ('--input', 'vr', '--output', 'velocity', '--torque'),
+        ('--binary-gripper', '0.6'),
     ],
 )
-def test_invalid_policy_flag_combinations_are_refused(run, argv):
+def test_invalid_flag_combinations_are_refused(run, argv):
     with pytest.raises(SystemExit):
         run(*argv)
