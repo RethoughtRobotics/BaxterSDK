@@ -558,9 +558,16 @@ class JointTrajectoryActionServer(object):
         await sync.run_timer(
             self._node,
             0.001,
-            lambda: self._node.get_clock().now().nanoseconds * 1e-9 < start_time,
+            lambda: (
+                seq == self._goal_seq
+                and self._node.get_clock().now().nanoseconds * 1e-9 < start_time
+            ),
             self._cb_group,
         )
+        if seq != self._goal_seq:
+            if goal_handle.is_active:
+                goal_handle.abort()
+            return result
 
         period = 1.0 / self._control_rate
         failed = False
@@ -602,6 +609,10 @@ class JointTrajectoryActionServer(object):
             return True
 
         await sync.run_timer(self._node, period, follow_step, self._cb_group)
+        if seq != self._goal_seq:
+            if goal_handle.is_active:
+                goal_handle.abort()
+            return result
         if failed:
             return result
 
@@ -642,6 +653,10 @@ class JointTrajectoryActionServer(object):
             return True
 
         await sync.run_timer(self._node, period, hold_step, self._cb_group)
+        if seq != self._goal_seq:
+            if goal_handle.is_active:
+                goal_handle.abort()
+            return result
         if failed:
             return result
 
