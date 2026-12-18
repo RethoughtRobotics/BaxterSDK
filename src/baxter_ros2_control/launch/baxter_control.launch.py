@@ -22,6 +22,7 @@
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -31,6 +32,7 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     """Generate launch description for baxter_ros2_control."""
     use_mock_hardware = LaunchConfiguration('use_mock_hardware')
+    launch_rsp = LaunchConfiguration('launch_rsp')
     robot_description_content = Command([
         PathJoinSubstitution([FindExecutable(name='xacro')]),
         ' ',
@@ -44,13 +46,22 @@ def generate_launch_description():
         'robot_description': ParameterValue(robot_description_content, value_type=str)
     }
     controllers_yaml = PathJoinSubstitution([
-        FindPackageShare('baxter_moveit_config'), 'config', 'ros2_controllers.yaml'
+        FindPackageShare('baxter_ros2_control'), 'config', 'ros2_controllers.yaml'
     ])
+
+    rsp_node = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        parameters=[robot_description],
+        output='screen',
+        condition=IfCondition(launch_rsp),
+    )
 
     control_node = Node(
         package='controller_manager',
         executable='ros2_control_node',
-        parameters=[robot_description, controllers_yaml],
+        parameters=[controllers_yaml],
+        remappings=[('/controller_manager/robot_description', '/robot_description')],
         output='screen',
     )
 
@@ -73,6 +84,12 @@ def generate_launch_description():
             default_value='false',
             description='Use mock_components/GenericSystem instead of Baxter bridge topics',
         ),
+        DeclareLaunchArgument(
+            'launch_rsp',
+            default_value='true',
+            description='Launch robot_state_publisher to provide /robot_description',
+        ),
+        rsp_node,
         control_node,
         *spawner_nodes,
     ])

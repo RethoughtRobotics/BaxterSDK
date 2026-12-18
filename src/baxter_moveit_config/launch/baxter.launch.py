@@ -1,44 +1,50 @@
 """
-Baxter real-robot bringup.
+Baxter MoveIt 2 bringup.
 
-Assumes the baxter-zenoh Docker container is already running:
-  docker run --rm --network=host ghcr.io/rethoughtrobotics/baxter-zenoh:latest
+Uses baxter_ros2_control by default (assumes the baxter-zenoh bridge container
+is running when use_mock_hardware:=false). Pass use_ros2_control:=false to use
+baxter_interface joint_trajectory_action_server instead.
 
 Usage:
   ros2 launch baxter_moveit_config baxter.launch.py
-  ros2 launch baxter_moveit_config baxter.launch.py use_rviz:=false
+  ros2 launch baxter_moveit_config baxter.launch.py use_mock_hardware:=true
+  ros2 launch baxter_moveit_config baxter.launch.py use_ros2_control:=false use_rviz:=false
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
 
-def generate_launch_description():
-    moveit_config = MoveItConfigsBuilder('baxter', package_name='baxter_moveit_config').to_moveit_configs()
+def _launch_setup(context, *args, **kwargs):
+    use_ros2_control = LaunchConfiguration('use_ros2_control').perform(context).lower() == 'true'
+    use_mock_hardware = LaunchConfiguration('use_mock_hardware').perform(context).lower() == 'true'
+    joint_states_topic = '/joint_states' if use_mock_hardware else '/robot/joint_states'
+
+    moveit_config = (
+        MoveItConfigsBuilder('baxter', package_name='baxter_moveit_config')
+        .robot_description(mappings={'use_mock_hardware': 'true' if use_mock_hardware else 'false'})
+        .to_moveit_configs()
+    )
     launch_package_path = moveit_config.package_path
 
-    ld = LaunchDescription()
-
-    ld.add_action(DeclareLaunchArgument('use_rviz', default_value='true'))
-
-    # world -> base static transform
-    ld.add_action(
+    actions = [
+        # world -> base static transform
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(str(launch_package_path / 'launch/static_virtual_joint_tfs.launch.py'))
-        )
-    )
-
-    # Connect the bridge's reference/* TF tree to the main tree.
-    # Baxter publishes a "reference" (commanded) state as a separate TF tree
-    # rooted at reference/base. It's at the same physical location as base,
-    # so a zero-offset static transform is correct. Without this, move_group's
-    # planning_scene_monitor floods the log with transform warnings.
-    ld.add_action(
+            PythonLaunchDescriptionSource(
+                str(launch_package_path / 'launch/static_virtual_joint_tfs.launch.py')
+            )
+        ),
+        # Connect the bridge's reference/* TF tree to the main tree.
+        # Baxter publishes a "reference" (commanded) state as a separate TF tree
+        # rooted at reference/base. It's at the same physical location as base,
+        # so a zero-offset static transform is correct. Without this, move_group's
+        # planning_scene_monitor floods the log with transform warnings.
         Node(
             package='tf2_ros',
             executable='static_transform_publisher',
@@ -47,12 +53,9 @@ def generate_launch_description():
                 '--roll', '0', '--pitch', '0', '--yaw', '0',
                 '--frame-id', 'base', '--child-frame-id', 'reference/base',
             ],
-        )
-    )
-
-    # Robot state publisher fed by real joint states.
-    # ignore_timestamp avoids TF_OLD_DATA conflicts with the bridge's own TF.
-    ld.add_action(
+        ),
+        # Robot state publisher fed by real (or mock) joint states.
+        # ignore_timestamp avoids TF_OLD_DATA conflicts with the bridge's own TF.
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
@@ -61,19 +64,54 @@ def generate_launch_description():
                 moveit_config.robot_description,
                 {'ignore_timestamp': True},
             ],
-            remappings=[('/joint_states', '/robot/joint_states')],
-        )
-    )
+            remappings=[('/joint_states', joint_states_topic)],
+        ),
+    ]
 
-    ld.add_action(
+    if use_ros2_control:
+        actions.append(
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution([
+                        FindPackageShare('baxter_ros2_control'),
+                        'launch',
+                        'baxter_control.launch.py',
+                    ])
+                ),
+                launch_arguments={
+                    'use_mock_hardware': 'true' if use_mock_hardware else 'false',
+                    'launch_rsp': 'false',
+                }.items(),
+            )
+        )
+
+    move_group_params = moveit_config.to_dict()
+    if not use_ros2_control:
+        move_group_params['moveit_simple_controller_manager'] = {
+            'controller_names': ['left_arm', 'right_arm'],
+            'left_arm': {
+                'type': 'FollowJointTrajectory',
+                'action_ns': 'follow_joint_trajectory',
+                'default': True,
+                'joints': [f'left_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')],
+            },
+            'right_arm': {
+                'type': 'FollowJointTrajectory',
+                'action_ns': 'follow_joint_trajectory',
+                'default': True,
+                'joints': [f'right_{j}' for j in ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')],
+            },
+        }
+
+    actions.extend([
         Node(
             name='move_group',
             package='moveit_ros_move_group',
             executable='move_group',
             output='screen',
-            remappings=[('/joint_states', '/robot/joint_states')],
+            remappings=[('/joint_states', joint_states_topic)],
             parameters=[
-                moveit_config.to_dict(),
+                move_group_params,
                 {
                     'publish_robot_description_semantic': True,
                     'allow_trajectory_execution': True,
@@ -88,15 +126,31 @@ def generate_launch_description():
                     'trajectory_execution.allowed_start_tolerance': 0.1,
                 },
             ],
-        )
-    )
-
-    # RViz with MoveIt plugin
-    ld.add_action(
+        ),
+        # RViz with MoveIt plugin
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(str(launch_package_path / 'launch/moveit_rviz.launch.py')),
+            PythonLaunchDescriptionSource(
+                str(launch_package_path / 'launch/moveit_rviz.launch.py')
+            ),
             condition=IfCondition(LaunchConfiguration('use_rviz')),
-        )
-    )
+        ),
+    ])
 
-    return ld
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('use_rviz', default_value='true'),
+        DeclareLaunchArgument(
+            'use_ros2_control',
+            default_value='true',
+            description='Launch baxter_ros2_control instead of using joint_trajectory_action_server',
+        ),
+        DeclareLaunchArgument(
+            'use_mock_hardware',
+            default_value='false',
+            description='Use mock_components/GenericSystem instead of Baxter bridge topics',
+        ),
+        OpaqueFunction(function=_launch_setup),
+    ])

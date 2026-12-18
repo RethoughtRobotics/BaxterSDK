@@ -28,13 +28,13 @@ left_arm_controller:
       - left_w2
     command_interfaces:
       - position
-      - velocity
-      - effort
     state_interfaces:
       - position
       - velocity
-      - effort
     allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      goal_time: 1.5
+      stopped_velocity_tolerance: 0.1
 right_arm_controller:
   ros__parameters:
     joints:
@@ -47,13 +47,13 @@ right_arm_controller:
       - right_w2
     command_interfaces:
       - position
-      - velocity
-      - effort
     state_interfaces:
       - position
       - velocity
-      - effort
     allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      goal_time: 1.5
+      stopped_velocity_tolerance: 0.1
 both_arms_controller:
   ros__parameters:
     joints:
@@ -73,10 +73,10 @@ both_arms_controller:
       - right_w2
     command_interfaces:
       - position
-      - velocity
-      - effort
     state_interfaces:
       - position
       - velocity
-      - effort
     allow_nonzero_velocity_at_trajectory_end: true
+    constraints:
+      goal_time: 1.5
+      stopped_velocity_tolerance: 0.1

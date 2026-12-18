@@ -1,4 +1,5 @@
 devel/
+/install
 install/
 logs/
 build/
