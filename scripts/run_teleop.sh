@@ -5,10 +5,9 @@
 #   --left, --right, --both  arms (default: both)
 #   --session NAME           record episodes to rethought_ai/recorder/data/NAME (implies --record) and export
 #                            each one to a LeRobot dataset as soon as it is saved. NAME's underscores are the
-#                            task prompt's spaces: --session Move_the_Pepsi_box_to_the_target stores "Move the
-#                            Pepsi box to the target" with every frame. Dataset: recorder/data/datasets/
-#                            NAME_measured_lead6_inpainted (Hub id andnetdeboer/<same>). Quitting the recorder
-#                            joins the exported episodes; push to the Hub afterwards
+#                            task prompt's spaces: --session Pick_up_the_object stores "Pick up the object"
+#                            with every frame. Dataset: recorder/data/datasets/NAME_measured_lead6_inpainted.
+#                            Quitting the recorder joins the exported episodes; push to the Hub afterwards.
 #   --record                 run the RethoughtAI recorder below the teleop
 #   --policy                 play the policy (rethought_ai scripts/run_inference) instead of VR: its TCP
 #                            target stream through the VR servo, IK and jerk-limited raw output (as

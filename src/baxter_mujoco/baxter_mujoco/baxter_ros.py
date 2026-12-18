@@ -60,9 +60,8 @@ JOINTS = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
 MAX_SPEED = np.array([1.5, 1.5, 1.5, 1.5, 4.0, 4.0, 4.0])  # rad/s, URDF velocity limits
 HEAD_MAX_SPEED = 1.0  # rad/s
 OMEGA = 20.0  # rad/s, joint servo bandwidth (critically damped)
-# Endpoint in {arm}_hand: the sim gripper's fingertip ends (robosuite's Rethink gripper,
-# gripper0_{arm}_{l,r}_fingertip_g0). The real robot reports its endpoint at its own fingertips
-# (wrist + 0.281 m in the BlueCupRedContainer_kin demos), so recorded TCP heights carry over.
+# Endpoint in {arm}_hand: the sim gripper's fingertip ends. The real robot reports its endpoint at its
+# own fingertips (wrist + 0.281 m), so recorded TCP heights carry over.
 TCP_IN_HAND = np.array([0.0, 0.0, 0.123])
 SCENE_SHAPES = {
     int(mujoco.mjtGeom.mjGEOM_BOX): Marker.CUBE,
@@ -84,8 +83,7 @@ def torso_ignores_arms(m):
     """Stop the torso's collision shape from touching the arms; objects and the table still hit it.
 
     The torso collides as the convex hull of one concave mesh (base_link_collision), which fills
-    space the real arms move through: a hand-guided demo on the robot (SweepTrash_Kin episode 0)
-    puts the upper elbow 47 mm inside it without contact. Contact needs contype & conaffinity in
+    space that real arms can traverse during normal motions without contact. Contact needs contype & conaffinity in
     either direction; the arms have contype 2 or 4, everything else contype 1, so a torso with
     contype 0 and conaffinity 1 still collides with all but the arms.
     """

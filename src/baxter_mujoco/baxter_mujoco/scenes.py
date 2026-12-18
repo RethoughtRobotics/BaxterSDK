@@ -1,10 +1,9 @@
-"""The cup scene: the BlueCupRedContainer task in the lab where it was demonstrated.
+"""The cup scene: pick-and-place tabletop task in simulation.
 
-The lab (its table and third_eye camera) is data, lab.toml; the task's objects and ranges are here,
-from the 56 real demonstrations of BlueCupRedContainer_kin_pose. The cup is 6 cm across and 9 cm
-tall, wider than the gripper opens (4.2 cm), so it is held by its wall.
+The environment (table and third_eye camera) is configured in lab.toml; the cup is 6 cm across
+and 9 cm tall, wider than the gripper opens (4.2 cm), so it is held by its wall.
 
-Poses are given in the robot base frame, as the teleop and the recorded datasets use it.
+Poses are given in the robot base frame, matching teleoperation and recorded datasets.
 """
 
 import xml.etree.ElementTree as ET
