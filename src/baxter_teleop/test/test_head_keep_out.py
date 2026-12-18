@@ -43,8 +43,9 @@ def test_the_stream_holds_where_a_plan_would_go_deeper():
 
 
 def test_robot_collision_guard_allows_untuck_and_blocks_head():
-    from baxter_teleop.tcp_ik import solve
     from scipy.spatial.transform import Rotation
+
+    from baxter_teleop.tcp_ik import solve
 
     kin = ArmKinematics('left')
     guard = RobotCollisionGuard('left')
@@ -61,8 +62,9 @@ def test_robot_collision_guard_allows_untuck_and_blocks_head():
 
 
 def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
-    from baxter_teleop.tcp_ik import solve
     from scipy.spatial.transform import Rotation
+
+    from baxter_teleop.tcp_ik import solve
 
     left_kin = ArmKinematics('left')
     right_kin = ArmKinematics('right')
@@ -71,13 +73,17 @@ def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
     # Bring left wrist/gripper straight into right lower_forearm -> blocked (w2-down still checks non-w2 links)
     q_r_arm = HOME * np.array([-1, 1, -1, 1, -1, 1, -1])
     right_forearm_pos = right_kin.points(q_r_arm)[1]  # near right wrist/forearm junction
-    q_l_hit, _ = solve(left_kin, HOME, right_forearm_pos + np.array([0.0, 0.0, 0.05]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    q_l_hit, _ = solve(
+        left_kin, HOME, right_forearm_pos + np.array([0.0, 0.0, 0.05]), Rotation.from_euler('xyz', [np.pi, 0, 0])
+    )
     guard.set_other_arm(q_r_arm)
     assert not guard.allows(HOME, q_l_hit)
 
     # Bring both wrists/grippers (w2 down) inward close together while forearms remain apart -> exempt!
     q_r_tip, _ = solve(
-        right_kin, HOME * np.array([-1, 1, -1, 1, -1, 1, -1]), np.array([0.65, -0.02, 0.25]),
+        right_kin,
+        HOME * np.array([-1, 1, -1, 1, -1, 1, -1]),
+        np.array([0.65, -0.02, 0.25]),
         Rotation.from_euler('xyz', [-np.pi / 2, 0, 0]),
     )
     q_l_tip, _ = solve(left_kin, HOME, np.array([0.65, 0.02, 0.25]), Rotation.from_euler('xyz', [np.pi / 2, 0, 0]))
@@ -86,8 +92,9 @@ def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
 
 
 def test_robot_collision_guard_projects_inward_motion_and_lets_retreat_pass():
-    from baxter_teleop.tcp_ik import solve
     from scipy.spatial.transform import Rotation
+
+    from baxter_teleop.tcp_ik import solve
 
     kin = ArmKinematics('left')
     guard = RobotCollisionGuard('left')
@@ -104,7 +111,6 @@ def test_robot_collision_guard_projects_inward_motion_and_lets_retreat_pass():
 
 
 def test_vr_target_clamp_lead_prevents_goal_windup_at_wall():
-    from types import SimpleNamespace
     from baxter_teleop.inputs.vr import VRTarget
 
     target = VRTarget.__new__(VRTarget)
@@ -118,6 +124,7 @@ def test_vr_target_clamp_lead_prevents_goal_windup_at_wall():
 
 def test_robot_collision_guard_tangent_and_retreat_performance():
     import time
+
     from baxter_teleop.kinematics import ArmKinematics
 
     guard = RobotCollisionGuard('left')
@@ -146,4 +153,3 @@ def test_robot_collision_guard_tangent_and_retreat_performance():
         if step == 85:
             assert kin.tcp(q)[0][1] > p_turn[1] + 0.01
     assert (time.perf_counter() - t0) < 1.0
-

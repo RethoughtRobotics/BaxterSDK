@@ -32,7 +32,14 @@ def test_ramp_clamps_lead_when_measured_lags():
     measured = {'left_s0': 0.0}
     for _ in range(50):
         step_joint_positions(
-            cmd, vel, targets, measured, 0.02, max_vel=0.5, max_acc=1.0, max_lead=0.15
+            cmd,
+            vel,
+            targets,
+            measured,
+            0.02,
+            max_vel=0.5,
+            max_acc=1.0,
+            max_lead=0.15,
         )
     assert abs(cmd['left_s0'] - 0.15) < 1e-9
     assert vel['left_s0'] == 0.0

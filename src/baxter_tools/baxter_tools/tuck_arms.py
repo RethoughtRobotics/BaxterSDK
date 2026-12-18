@@ -32,16 +32,18 @@
 import argparse
 import time
 
-from baxter_core_msgs.msg import CollisionAvoidanceState
-import baxter_interface
-from baxter_interface.limb import step_joint_positions
 import rclpy
+from baxter_core_msgs.msg import CollisionAvoidanceState  # noqa: I100
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import remove_ros_args
 from std_msgs.msg import Bool, Empty
 
+import baxter_interface  # noqa: I100
+from baxter_interface.limb import step_joint_positions
+
 
 class Tuck(object):
+    """Supervisor for Baxter arm tuck and untuck motions."""
 
     def __init__(self, node, tuck_cmd, arm=None):
         self._node = node
@@ -87,15 +89,21 @@ class Tuck(object):
         # Strict QoS to push through ros1_bridge at high frequency
         # depth=1 prevents the bridge from batching Empty messages
         bridge_qos = QoSProfile(
-            reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1
+            reliability=ReliabilityPolicy.RELIABLE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
         )
 
         self._disable_pub = {
             'left': self._node.create_publisher(
-                Empty, 'robot/limb/left/suppress_collision_avoidance', bridge_qos
+                Empty,
+                'robot/limb/left/suppress_collision_avoidance',
+                bridge_qos,
             ),
             'right': self._node.create_publisher(
-                Empty, 'robot/limb/right/suppress_collision_avoidance', bridge_qos
+                Empty,
+                'robot/limb/right/suppress_collision_avoidance',
+                bridge_qos,
             ),
         }
         self._rs = baxter_interface.RobotEnable(self._node)
@@ -123,9 +131,8 @@ class Tuck(object):
             else:
                 self._arm_state['tuck'][limb] = 'none'
 
-            self._arm_state['flipped'][limb] = (
-                self._arms[limb].joint_angle(limb + '_s1') <= self._peak_angle
-            )
+            s1 = self._arms[limb].joint_angle(limb + '_s1')
+            self._arm_state['flipped'][limb] = s1 <= self._peak_angle
 
     def _enforce_rate(self, start_time):
         elapsed = time.time() - start_time
@@ -147,11 +154,12 @@ class Tuck(object):
 
         cmd = {limb: self._arms[limb].joint_angles() for limb in self._limbs}
         vel = {limb: {j: 0.0 for j in cmd[limb]} for limb in self._limbs}
+
+        def goal_pending():
+            return any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
+
         try:
-            while (
-                any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
-                and rclpy.ok()
-            ):
+            while rclpy.ok() and goal_pending():
                 loop_start = time.time()
 
                 rclpy.spin_once(self._node, timeout_sec=0.005)
@@ -172,9 +180,8 @@ class Tuck(object):
                             cmd[limb] = measured
                             vel[limb] = {j: 0.0 for j in measured}
                             continue
-                        joint_names = [
-                            limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']
-                        ]
+                        joints = ('s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2')
+                        joint_names = [f'{limb}_{j}' for j in joints]
                         target = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
                         step_joint_positions(
                             cmd[limb],
@@ -212,9 +219,8 @@ class Tuck(object):
                 any_flipped = not all(self._arm_state['flipped'][limb] for limb in self._limbs)
                 if any_flipped:
                     mode = 'on' if any_flipped else 'off'
-                    self._node.get_logger().info(
-                        f'Moving to neutral start position with collision {mode}.'
-                    )
+                    log = self._node.get_logger()
+                    log.info(f'Moving to neutral start position with collision {mode}.')
 
                 self._check_arm_state()
                 actions = {}
@@ -234,10 +240,8 @@ class Tuck(object):
 
         else:
             if any(self._arm_state['flipped'][limb] for limb in self._limbs):
-                self._node.get_logger().info(
-                    'Untucking: One or more arms Tucked; '
-                    'Disabling Collision Avoidance and untucking.'
-                )
+                log = self._node.get_logger()
+                log.info('Untucking: disabling collision avoidance while arms untuck.')
                 self._check_arm_state()
                 suppress = {limb: self._arm_state['flipped'][limb] for limb in self._limbs}
                 actions = {limb: 'untuck' for limb in self._limbs}
@@ -245,9 +249,8 @@ class Tuck(object):
                 self._done = True
                 return
             else:
-                self._node.get_logger().info(
-                    'Untucking: Arms already Untucked; Moving to neutral position.'
-                )
+                log = self._node.get_logger()
+                log.info('Untucking: Arms already Untucked; Moving to neutral position.')
                 self._check_arm_state()
                 suppress = {limb: self._arm_state['flipped'][limb] for limb in self._limbs}
                 actions = {limb: 'untuck' for limb in self._limbs}
