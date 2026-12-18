@@ -3,8 +3,11 @@
 
   <xacro:arg name="gazebo" default="false"/>
   <xacro:arg name="pedestal" default="true"/>
+  <xacro:arg name="use_mock_hardware" default="false"/>
   <!-- Baxter Base URDF -->
   <xacro:include filename="$(find baxter_description)/urdf/baxter_base/baxter_base.urdf.xacro" />
+  <xacro:include filename="$(find baxter_description)/urdf/baxter_base/baxter.ros2_control.xacro" />
+  <xacro:baxter_ros2_control name="baxter_system" use_mock_hardware="$(arg use_mock_hardware)" />
 
   <!-- Baxter Pedestal -->
   <xacro:if value="$(arg pedestal)">
