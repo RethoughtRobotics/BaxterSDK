@@ -1,0 +1,33 @@
+/* Clean, spacious layout for Baxter ROS 2 SDK docs */
+.wy-nav-content {
+    max-width: 960px;
+}
+
+.wy-side-nav-search {
+    background-color: #1f2937;
+}
+
+.wy-nav-side {
+    background-color: #111827;
+}
+
+.wy-menu-vertical p.caption {
+    color: #93c5fd;
+}
+
+.rst-content .figure {
+    margin: 1.5em auto;
+}
+
+.rst-content .figure img {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    padding: 6px;
+    background: #ffffff;
+}
+
+.rst-content .figure .caption {
+    color: #4b5563;
+    font-size: 0.9em;
+    margin-top: 0.5em;
+}
