@@ -90,3 +90,49 @@ def test_consecutive_plans_switch_without_velocity_jump():
     subs['/policy/left/path'](_plan_msg(kinematics, 10.04 + 0.04 * np.arange(17), origin=10.0))
     new, new_t0 = target.plan(HOME, q_now)
     np.testing.assert_allclose(new(10.06 - new_t0)[1], old(10.06 - old_t0)[1], atol=0.02)
+
+
+def test_plan_anchors_blend_to_post_ik_clock(monkeypatch):
+    import baxter_teleop.inputs.plan as plan_mod
+
+    clock = [10.0]
+    node, subs = _node(clock)
+    kinematics = ArmKinematics('left')
+    target = PlanTarget(node, '/policy/left/path', kinematics)
+    subs['/policy/left/path'](_plan_msg(kinematics, 10.0 + 0.04 * np.arange(17)))
+    old, old_t0 = target.plan(HOME, None)
+
+    orig = plan_mod.joints_along
+
+    def slow_ik(*args, **kwargs):
+        out = orig(*args, **kwargs)
+        clock[0] += 0.25  # simulate slow IK while the stream kept advancing
+        return out
+
+    monkeypatch.setattr(plan_mod, 'joints_along', slow_ik)
+    clock[0] = 10.04
+    subs['/policy/left/path'](_plan_msg(kinematics, 10.04 + 0.04 * np.arange(17), origin=10.0))
+    new, new_t0 = target.plan(HOME, old(10.04 - old_t0)[0])
+    # At the post-IK clock (10.29), the new curve must match old(10.29), not jump back to old(10.04).
+    np.testing.assert_allclose(new(clock[0] - new_t0)[0], old(clock[0] - old_t0)[0], atol=1e-6)
+
+
+def test_async_plan_solves_without_blocking_and_respects_reset():
+    import time
+
+    clock = [10.0]
+    node, subs = _node(clock)
+    kinematics = ArmKinematics('left')
+    target = PlanTarget(node, '/policy/left/path', kinematics, async_solve=True)
+    try:
+        subs['/policy/left/path'](_plan_msg(kinematics, 10.0 + 0.04 * np.arange(17)))
+        deadline = time.monotonic() + 2.0
+        result = None
+        while result is None and time.monotonic() < deadline:
+            result = target.plan(HOME, None)
+            time.sleep(0.005)
+        assert result is not None and target._moving
+        target.reset()
+        assert target.plan(HOME, None) is None
+    finally:
+        target.close()

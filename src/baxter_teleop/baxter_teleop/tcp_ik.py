@@ -27,9 +27,12 @@ def solve(kinematics, q, position, rotation, low=None, high=None, iterations=30,
             break
         J = np.asarray(kinematics.jacobian(q), dtype=float)
         twist = np.asarray(kinematics.wrist_twist(q, np.concatenate([dp, dr]), 'base'), dtype=float)
-        q += J.T @ np.linalg.solve(J @ J.T + damping**2 * np.eye(6), twist)
+        q_next = q + J.T @ np.linalg.solve(J @ J.T + damping**2 * np.eye(6), twist)
         if low is not None:
-            q = np.clip(q, low, high)
+            q_next = np.clip(q_next, low, high)
+        if np.linalg.norm(q_next - q) < 1e-6:
+            break
+        q = q_next
     p, R = kinematics.tcp(q)
     return q, (np.linalg.norm(np.asarray(position) - p), (rotation * Rotation.from_matrix(R).inv()).magnitude())
 

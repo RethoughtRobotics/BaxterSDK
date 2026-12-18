@@ -38,6 +38,8 @@ can reach and goes on when a new plan comes back inside. With fewer than MIN_KNO
 until a plan can be followed. Joint speed is bounded by the replay stream, setpoint by setpoint.
 """
 
+import threading
+
 import numpy as np
 from nav_msgs.msg import Path
 from scipy.interpolate import make_smoothing_spline
@@ -143,14 +145,26 @@ class Continued:
 class PlanTarget:
     """The newest plan as (trajectory, t0) for the replay stream, or None to hold."""
 
-    def __init__(self, node, topic, kinematics, stale_after=0.2):
+    def __init__(self, node, topic, kinematics, stale_after=0.2, async_solve=False):
         self.node, self.kinematics, self.stale_after = node, kinematics, float(stale_after)
+        self.async_solve = bool(async_solve)
         self.goal = None  # (position, Rotation) due now, for telemetry
         self._moving = False  # read by the teleop's cuff handling
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
         self._path = None  # (t (N,), positions (N, 3), Rotations): the newest plan received
         self._played = None  # (path it was built from, (trajectory, t0))
         self._history = []  # (t, q): the knot due at each plan's start, as played
+        self._gen = 0
+        self._q_measured = None
+        self._q_playing = None
+        self._submitted = None
         self.limited = False  # the newest plan could not be followed to its end
+        self._running = self.async_solve
+        self._worker = None
+        if self.async_solve:
+            self._worker = threading.Thread(target=self._solve_loop, name='plan_ik_worker', daemon=True)
+            self._worker.start()
         node.create_subscription(Path, topic, self._on_path, 10)
 
     def _on_path(self, msg):
@@ -159,54 +173,112 @@ class PlanTarget:
             return
         positions = np.array([[p.pose.position.x, p.pose.position.y, p.pose.position.z] for p in msg.poses])
         o = [p.pose.orientation for p in msg.poses]
-        self._path = (t, positions, Rotation.from_quat([[q.x, q.y, q.z, q.w] for q in o]))
+        path = (t, positions, Rotation.from_quat([[q.x, q.y, q.z, q.w] for q in o]))
+        with self._lock:
+            self._path = path
+        if self.async_solve:
+            self._wake.set()
+
+    def _build_played(self, path, q_measured, q_playing, gen):
+        t, positions, rotations = path
+        seed = q_measured if q_playing is None else q_playing
+        q, errors = joints_along(self.kinematics, seed, positions, rotations, LIMITS.position_low, LIMITS.position_high)
+        usable = followable(errors)
+        limited = usable < min(REPORT_KNOTS, len(t))
+        if limited != self.limited:
+            self.limited = limited
+            self.node.get_logger().warn(
+                f'Plan limited to {usable} of {len(t)} knots' if limited else 'Plan followable again'
+            )
+        if usable < MIN_KNOTS:
+            with self._lock:
+                if gen == self._gen:
+                    self._path, self._played, self._history = None, None, []
+            return None
+        t, q = t[:usable], q[:usable]
+        with self._lock:
+            if gen != self._gen:
+                return None
+            past = [(tk, qk) for tk, qk in self._history if t[0] - HISTORY <= tk < t[0] - 1e-6]
+        knots_t = np.r_[[tk for tk, _ in past], t]
+        knots_q = np.vstack([qk for _, qk in past] + [q])
+        if len(knots_t) >= 5:
+            curve = (SmoothJoints(knots_t - knots_t[0], knots_q), knots_t[0])
+        else:  # too few knots for the smoothing spline
+            curve = (Trajectory(t - t[0], q), t[0])
+
+        with self._lock:
+            if gen != self._gen:
+                return None
+            blend_now = self.node.get_clock().now().nanoseconds * 1e-9
+            cur_playing = self._q_playing if self.async_solve else q_playing
+            cur_measured = self._q_measured if (self.async_solve and self._q_measured is not None) else q_measured
+            if cur_playing is not None and self._played is not None:  # continue from the setpoint playing now
+                old, old_t0 = self._played[1]
+                played = (Continued(curve[0], blend_now - curve[1], *old(blend_now - old_t0)), curve[1])
+            else:  # nothing playing (first plan, or after a hold or cuff release): leave the arm from rest
+                rest = np.zeros_like(cur_measured, dtype=float)
+                start = cur_measured if cur_playing is None else cur_playing
+                played = (Continued(curve[0], blend_now - curve[1], start, rest, rest), curve[1])
+            self._played = (path, played)
+            self._history = [*past, (t[0], q[0])]
+            return played
+
+    def _solve_loop(self):
+        while self._running:
+            self._wake.wait(timeout=0.1)
+            self._wake.clear()
+            while self._running:
+                with self._lock:
+                    path = self._path
+                    if path is None or path is self._submitted or self._q_measured is None:
+                        break
+                    self._submitted = path
+                    q_meas = self._q_measured.copy()
+                    q_play = None if self._q_playing is None else self._q_playing.copy()
+                    gen = self._gen
+                self._build_played(path, q_meas, q_play, gen)
 
     def plan(self, q_measured, q_playing):
         """(trajectory, t0) of the newest plan, or None to hold (no plan, or none fresh)."""
         self.goal, self._moving = None, False
-        path = self._path
         now = self.node.get_clock().now().nanoseconds * 1e-9
+        with self._lock:
+            path = self._path
+            self._q_measured = np.asarray(q_measured, dtype=float)
+            self._q_playing = None if q_playing is None else np.asarray(q_playing, dtype=float)
+            gen = self._gen
+            played = self._played
         if path is None or now > path[0][-1] + self.stale_after:
             return None
-        if self._played is None or self._played[0] is not path:
-            t, positions, rotations = path
-            seed = q_measured if q_playing is None else q_playing
-            q, errors = joints_along(
-                self.kinematics, seed, positions, rotations, LIMITS.position_low, LIMITS.position_high
-            )
-            usable = followable(errors)
-            limited = usable < min(REPORT_KNOTS, len(t))
-            if limited != self.limited:
-                self.limited = limited
-                self.node.get_logger().warn(
-                    f'Plan limited to {usable} of {len(t)} knots' if limited else 'Plan followable again'
-                )
-            if usable < MIN_KNOTS:
-                self._path, self._played, self._history = None, None, []  # held: the next plan starts from the arm
+        if self.async_solve:
+            if path is not self._submitted:
+                self._wake.set()
+            if played is None:
                 return None
-            t, q = t[:usable], q[:usable]
-            past = [(tk, qk) for tk, qk in self._history if t[0] - HISTORY <= tk < t[0] - 1e-6]
-            knots_t = np.r_[[tk for tk, _ in past], t]
-            knots_q = np.vstack([qk for _, qk in past] + [q])
-            if len(knots_t) >= 5:
-                played = (SmoothJoints(knots_t - knots_t[0], knots_q), knots_t[0])
-            else:  # too few knots for the smoothing spline
-                played = (Trajectory(t - t[0], q), t[0])
-            if q_playing is not None and self._played is not None:  # continue from the setpoint playing
-                old, old_t0 = self._played[1]
-                played = (Continued(played[0], now - played[1], *old(now - old_t0)), played[1])
-            else:  # nothing playing (the first plan, or after a hold or a cuff release): leave the arm from rest
-                rest = np.zeros_like(q_measured, dtype=float)
-                start = q_measured if q_playing is None else q_playing  # the hold playing, if any
-                played = (Continued(played[0], now - played[1], start, rest, rest), played[1])
-            self._played = (path, played)
-            self._history = [*past, (t[0], q[0])]
+            result = played[1]
+        else:
+            if played is None or played[0] is not path:
+                result = self._build_played(path, q_measured, q_playing, gen)
+                if result is None:
+                    return None
+            else:
+                result = played[1]
         t, positions, rotations = path
         k = int(np.clip(np.searchsorted(t, now), 0, len(t) - 1))
         self.goal, self._moving = (positions[k], rotations[k]), True
-        return self._played[1]
+        return result
 
     def reset(self):
         """Drop the plan (a cuff squeeze, home): the next one is built from where the arm is."""
-        self._path, self._played, self._history = None, None, []
+        with self._lock:
+            self._gen += 1
+            self._path, self._played, self._history, self._submitted = None, None, [], None
         self.limited = False
+
+    def close(self):
+        self._running = False
+        self._wake.set()
+        if self._worker is not None:
+            self._worker.join(timeout=1.0)
+            self._worker = None

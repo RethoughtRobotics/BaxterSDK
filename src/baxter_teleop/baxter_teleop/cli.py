@@ -11,6 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 
 from .inputs.plan import PlanTarget
 from .inputs.vr import VRTarget
+from .kinematics import ArmKinematics
 from .settings import DEFAULTS, servo_feedback_for
 from .teleop import Teleop
 
@@ -236,12 +237,23 @@ def main(argv=None):
                 target=target,
             )
         elif args.input == 'plan':
-            teleop.spin_vr(
-                trigger_topic=args.vr_trigger_topic or f'/policy/{args.arm}/trigger',
-                b_button_topic=args.vr_b_button_topic or f'/vive/{hand}/b_button',
-                home_button=args.home_button,
-                target=PlanTarget(teleop.node, args.trajectory_topic or f'/policy/{args.arm}/path', teleop.kinematics),
+            plan_kin = ArmKinematics(args.arm)
+            plan_kin.tcp_offset = teleop.kinematics.tcp_offset.copy()
+            target = PlanTarget(
+                teleop.node,
+                args.trajectory_topic or f'/policy/{args.arm}/path',
+                plan_kin,
+                async_solve=True,
             )
+            try:
+                teleop.spin_vr(
+                    trigger_topic=args.vr_trigger_topic or f'/policy/{args.arm}/trigger',
+                    b_button_topic=args.vr_b_button_topic or f'/vive/{hand}/b_button',
+                    home_button=args.home_button,
+                    target=target,
+                )
+            finally:
+                target.close()
         else:
             teleop.spin()
     finally:
