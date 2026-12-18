@@ -273,4 +273,37 @@
     <disable_collisions link1="screen" link2="sonar_ring" reason="Never"/>
     <disable_collisions link1="screen" link2="torso" reason="Never"/>
     <disable_collisions link1="sonar_ring" link2="torso" reason="Adjacent"/>
+    <!-- Electric gripper internal links -->
+    <disable_collisions link1="left_hand" link2="left_gripper_base" reason="Adjacent"/>
+    <disable_collisions link1="left_wrist" link2="left_gripper_base" reason="Never"/>
+    <disable_collisions link1="left_hand" link2="l_gripper_l_finger" reason="Never"/>
+    <disable_collisions link1="left_hand" link2="l_gripper_r_finger" reason="Never"/>
+    <disable_collisions link1="left_hand" link2="l_gripper_l_finger_tip" reason="Never"/>
+    <disable_collisions link1="left_hand" link2="l_gripper_r_finger_tip" reason="Never"/>
+    <disable_collisions link1="left_gripper_base" link2="l_gripper_l_finger" reason="Adjacent"/>
+    <disable_collisions link1="left_gripper_base" link2="l_gripper_r_finger" reason="Adjacent"/>
+    <disable_collisions link1="left_gripper_base" link2="l_gripper_l_finger_tip" reason="Never"/>
+    <disable_collisions link1="left_gripper_base" link2="l_gripper_r_finger_tip" reason="Never"/>
+    <disable_collisions link1="l_gripper_l_finger" link2="l_gripper_l_finger_tip" reason="Adjacent"/>
+    <disable_collisions link1="l_gripper_r_finger" link2="l_gripper_r_finger_tip" reason="Adjacent"/>
+    <disable_collisions link1="l_gripper_l_finger" link2="l_gripper_r_finger" reason="Default"/>
+    <disable_collisions link1="l_gripper_l_finger" link2="l_gripper_r_finger_tip" reason="Default"/>
+    <disable_collisions link1="l_gripper_r_finger" link2="l_gripper_l_finger_tip" reason="Default"/>
+    <disable_collisions link1="l_gripper_l_finger_tip" link2="l_gripper_r_finger_tip" reason="Default"/>
+    <disable_collisions link1="right_hand" link2="right_gripper_base" reason="Adjacent"/>
+    <disable_collisions link1="right_wrist" link2="right_gripper_base" reason="Never"/>
+    <disable_collisions link1="right_hand" link2="r_gripper_l_finger" reason="Never"/>
+    <disable_collisions link1="right_hand" link2="r_gripper_r_finger" reason="Never"/>
+    <disable_collisions link1="right_hand" link2="r_gripper_l_finger_tip" reason="Never"/>
+    <disable_collisions link1="right_hand" link2="r_gripper_r_finger_tip" reason="Never"/>
+    <disable_collisions link1="right_gripper_base" link2="r_gripper_l_finger" reason="Adjacent"/>
+    <disable_collisions link1="right_gripper_base" link2="r_gripper_r_finger" reason="Adjacent"/>
+    <disable_collisions link1="right_gripper_base" link2="r_gripper_l_finger_tip" reason="Never"/>
+    <disable_collisions link1="right_gripper_base" link2="r_gripper_r_finger_tip" reason="Never"/>
+    <disable_collisions link1="r_gripper_l_finger" link2="r_gripper_l_finger_tip" reason="Adjacent"/>
+    <disable_collisions link1="r_gripper_r_finger" link2="r_gripper_r_finger_tip" reason="Adjacent"/>
+    <disable_collisions link1="r_gripper_l_finger" link2="r_gripper_r_finger" reason="Default"/>
+    <disable_collisions link1="r_gripper_l_finger" link2="r_gripper_r_finger_tip" reason="Default"/>
+    <disable_collisions link1="r_gripper_r_finger" link2="r_gripper_l_finger_tip" reason="Default"/>
+    <disable_collisions link1="r_gripper_l_finger_tip" link2="r_gripper_r_finger_tip" reason="Default"/>
 </robot>
