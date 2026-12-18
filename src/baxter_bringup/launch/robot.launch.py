@@ -182,7 +182,13 @@ def build_actions(
                 )
             )
         else:
-            rs_share = get_package_share_directory('realsense2_camera')
+            try:
+                rs_share = get_package_share_directory('realsense2_camera')
+            except Exception as exc:
+                raise RuntimeError(
+                    'realsense2_camera is not installed. '
+                    'Run: sudo apt install ros-${ROS_DISTRO}-realsense2-camera (or use camera_type:=zed).'
+                ) from exc
             third_eye_yaml = os.path.join(iface_share, 'config', 'third_eye.yaml')
             actions.append(
                 IncludeLaunchDescription(

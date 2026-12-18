@@ -7,7 +7,7 @@ Requires the zed-ros2-wrapper built in this workspace (clone via baxter.repos):
 
 import os
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch.launch_description import LaunchDescription
 from launch_ros.actions import ComposableNodeContainer, LoadComposableNodes
 from launch_ros.descriptions import ComposableNode
@@ -15,7 +15,14 @@ from launch_ros.descriptions import ComposableNode
 
 def generate_launch_description():
     pkg = get_package_share_directory('baxter_interface')
-    zed_pkg = get_package_share_directory('zed_wrapper')
+    try:
+        zed_pkg = get_package_share_directory('zed_wrapper')
+    except PackageNotFoundError as exc:
+        raise RuntimeError(
+            'zed_wrapper is not installed in this workspace. '
+            'Run: vcs import src < baxter.repos && colcon build --base-paths src --symlink-install '
+            '(or use camera_type:=realsense with ros-${ROS_DISTRO}-realsense2-camera).'
+        ) from exc
 
     override_config = os.path.join(pkg, 'config', 'third_eye_zed.yaml')
     common_config = os.path.join(zed_pkg, 'config', 'common_stereo.yaml')

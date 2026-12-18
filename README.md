@@ -18,10 +18,21 @@ cd BaxterSDK
 
 ## 1. One-time setup
 
-**Install dependencies**
+**Optional: third-eye camera driver (ZED 2i or Intel RealSense)**
 
 ```bash
-rosdep install --from-paths src --ignore-src -r -y
+# ZED 2i (imports zed-ros2-wrapper and zed-ros2-interfaces into src/)
+vcs import src < baxter.repos
+
+# Or Intel RealSense (pass camera_type:=realsense to robot.launch.py)
+sudo apt install "ros-${ROS_DISTRO}-realsense2-camera"
+```
+
+**Install dependencies and Python teleop venv**
+
+```bash
+rosdep install --from-paths src --ignore-src --rosdistro "${ROS_DISTRO}" -r -y
+bash scripts/setup_uv.sh
 ```
 
 **Build**
