@@ -24,7 +24,7 @@ from moveit_configs_utils import MoveItConfigsBuilder
 def _launch_setup(context, *args, **kwargs):
     use_ros2_control = LaunchConfiguration('use_ros2_control').perform(context).lower() == 'true'
     use_mock_hardware = LaunchConfiguration('use_mock_hardware').perform(context).lower() == 'true'
-    joint_states_topic = '/joint_states' if use_mock_hardware else '/robot/joint_states'
+    joint_states_topic = '/joint_states' if use_mock_hardware else '/moveit/joint_states'
 
     moveit_config = (
         MoveItConfigsBuilder('baxter', package_name='baxter_moveit_config')
@@ -72,6 +72,20 @@ def _launch_setup(context, *args, **kwargs):
             ),
         ),
     ]
+
+    if not use_mock_hardware:
+        # Baxter's ROS 1 bridge stamps /robot/joint_states with the robot's 2013 clock;
+        # joint_state_publisher restamps those measurements on the host clock for MoveIt.
+        actions.append(
+            Node(
+                package='joint_state_publisher',
+                executable='joint_state_publisher',
+                name='moveit_joint_state_restamper',
+                parameters=[{'source_list': ['/robot/joint_states'], 'rate': 100}],
+                remappings=[('joint_states', '/moveit/joint_states')],
+                output='screen',
+            )
+        )
 
     if use_ros2_control:
         actions.append(
