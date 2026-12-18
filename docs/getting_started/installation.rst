@@ -55,6 +55,30 @@ Optional: Teleop and Simulation Python Environment
 
    bash scripts/setup_uv.sh
 
+Optional: Remote GPU Server (Inpainting and Policy Inference)
+-------------------------------------------------------------
+
+If you offload live camera inpainting (``ros2_inpaint``) or policy inference and training
+(``RethoughtAI``) to a remote GPU server over SSH, copy the template ``server.example.yaml``
+to ``server.yaml`` in each repository and set your SSH host and GPU index:
+
+.. code-block:: bash
+
+   # Live inpainting (ros2_inpaint)
+   cd ros2_inpaint
+   cp server.example.yaml server.yaml
+   # Edit server.yaml (host, topic, gpu), then start:
+   scripts/run_inpaint --server
+
+   # Policy serving and training (RethoughtAI)
+   cd ../rethought_ai
+   cp server.example.yaml server.yaml
+   # Edit server.yaml (host, gpu, models)
+
+Requirements on the GPU server: passwordless SSH access, Docker with the NVIDIA Container
+Toolkit, and Hugging Face credentials if pulling gated models. Keep clocks within 0.5 s
+between your workstation and the GPU server for Zenoh timestamps.
+
 Verify the Installation
 -----------------------
 
