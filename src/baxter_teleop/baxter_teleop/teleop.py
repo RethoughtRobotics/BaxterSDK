@@ -21,7 +21,7 @@ from baxter_interface.speed_gate import JC_VELOCITY
 from .differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
 from .inputs.cuff import Cuff
 from .inputs.keyboard import KeyboardTarget, twist_from_key
-from .inputs.vr import Nudge, VRController
+from .inputs.vr import VRController
 from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
@@ -500,16 +500,12 @@ class Teleop:
         trigger_topic,
         b_button_topic,
         home_button=None,
-        takeover_trigger_topic=None,
     ):
-        """Follow a VRTarget. The controller's analog trigger sets the gripper opening (released
-        open, pulled closed) and its B button sends the arm home (as H), as does the robot button
-        home_button (a DigitalIO component, e.g. right_button_ok; every arm's teleop listens, so one
-        press homes them all). Guided by hand (cuff squeezed), the cuff's buttons drive the gripper.
-        With a Takeover target, the operator's trigger (takeover_trigger_topic) drives the gripper
-        while they drive the arm, and each cycle says on /teleop/{arm}/takeover whether they do. With
-        a Nudge target the same while they nudge, said on /teleop/{arm}/nudging, with the offset on
-        /teleop/{arm}/correction_offset. The keyboard keeps gripper/home/ESC."""
+        """Follow a VR or plan target. The controller's analog trigger sets the gripper opening
+        (released open, pulled closed) and its B button sends the arm home (as H), as does the
+        robot button home_button (a DigitalIO component, e.g. right_button_ok; every arm's teleop
+        listens, so one press homes them all). Guided by hand (cuff squeezed), the cuff's buttons
+        drive the gripper. The keyboard keeps gripper/home/ESC."""
         print(f'\n{self.arm.capitalize()} arm VR teleop ({type(self.ik).__name__})')
         print(
             'Touch the trackpad to move, release to stop. A re-anchors. Trigger closes the gripper. '
@@ -518,8 +514,6 @@ class Teleop:
         )
         binary = self.binary_gripper
         controller = self._vr = VRController(self.node, trigger_topic, b_button_topic, binary=binary)
-        hand = VRController(self.node, takeover_trigger_topic, None, binary=binary) if takeover_trigger_topic else None
-        gripper_source = controller
         if self.gripper is not None and self.gripper.type() == 'electric' and not self.gripper.calibrated():
             self.node.get_logger().info('Calibrating the gripper...')
             self._calibrate_gripper()
@@ -530,23 +524,11 @@ class Teleop:
         cuff_was_squeezed = cuff_was_held = False
 
         def on_cycle():
-            nonlocal cuff_was_squeezed, cuff_was_held, gripper_source
-            if hand is not None:
-                active = target.active
-                if isinstance(target, Nudge):
-                    self.telemetry.nudge(active, target.offset)
-                else:
-                    self.telemetry.takeover(active)
-                source = hand if active else controller
-                if source is not gripper_source and self._gripper_target is not None:
-                    # Filter on from the opening last commanded: the new side's own last command
-                    # may equal its trigger now and then never be resent.
-                    source.restart_opening(self._gripper_target)
-                gripper_source = source
+            nonlocal cuff_was_squeezed, cuff_was_held
             if self.torque:
                 self.telemetry.steering(self.raw_output.active and (self._cuff.squeezed or not self.torque_when_held))
             squeezed = self._cuff.squeezed
-            self._drive_gripper(gripper_source, squeezed, released=cuff_was_squeezed and not squeezed)
+            self._drive_gripper(controller, squeezed, released=cuff_was_squeezed and not squeezed)
             # On release of the cuff Baxter's position hold would pull the arm back to where it was
             # held before. Not streaming (no stroke under way): hold where the hand left it.
             # Torque only while held: released, the plan restarts from where the hand left the arm, in position mode.

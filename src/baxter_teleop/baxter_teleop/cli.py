@@ -10,7 +10,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 
 from .inputs.plan import PlanTarget
-from .inputs.vr import Nudge, Takeover, VRTarget
+from .inputs.vr import VRTarget
 from .settings import DEFAULTS, servo_feedback_for
 from .teleop import Teleop
 
@@ -65,28 +65,6 @@ def parser():
         '--torque',
         action='store_true',
         help='send setpoints to the robot-side torque loop (torque_executor.py in the baxter-zenoh bridge container), never to Baxter',
-    )
-    p.add_argument(
-        '--takeover',
-        nargs='?',
-        const='replace',
-        choices=('replace', 'nudge'),
-        help="VR input following a policy's --vr-topic: while your controller's trackpad is touched, "
-        "'replace' (the default): your controller (/vive/{hand}/target, its trigger the gripper) drives "
-        "instead, and the policy continues from where you leave the arm; 'nudge': the policy keeps "
-        'driving and your hand motion since the touch is added to its goal, fading out after you lift '
-        '(inputs.vr.Nudge). Engage the policy with its start script: the touch is no deadman here',
-    )
-    p.add_argument(
-        '--nudge-rotation',
-        type=float,
-        default=1.0,
-        help='--takeover nudge: scale of your wrist turn in the offset, 0 for position only (default: %(default)s)',
-    )
-    p.add_argument(
-        '--takeover-config',
-        default=DEFAULTS['vr_config'],
-        help="--takeover: your controller's VR mapping, as when demonstrating (default: %(default)s)",
     )
     p.add_argument(
         '--no-gripper',
@@ -191,8 +169,6 @@ def main(argv=None):
     args, ros_args = p.parse_known_args(sys.argv[1:] if argv is None else argv)
     if args.binary_gripper is not None and not 0 < args.binary_gripper <= 0.5:
         p.error('--binary-gripper B: above 0 and at most 0.5 (B and 1 - B must not cross)')
-    if args.takeover and (args.input != 'vr' or args.vr_topic is None):
-        p.error("--takeover needs --input vr following a policy's target (--vr-topic)")
     if args.torque and args.output not in ('raw', 'raw_id') and args.input != 'plan':
         p.error('--torque needs --output raw or raw_id, or --input plan (torque while held)')
     if args.input == 'plan':  # a plan is played by the replay stream, never through the servo and IK
@@ -200,7 +176,6 @@ def main(argv=None):
     args.servo_feedback = servo_feedback_for(args.output, args.servo_feedback)
     if args.input in ('vr', 'plan'):
         args.vr_config = config_file(args.vr_config)
-        args.takeover_config = config_file(args.takeover_config)
         vr_linear, vr_angular = Teleop.VR_SPEEDS
         args.linear_speed = vr_linear if args.linear_speed is None else args.linear_speed
         args.angular_speed = vr_angular if args.angular_speed is None else args.angular_speed
@@ -256,32 +231,11 @@ def main(argv=None):
                 teleop.angular_speed,
                 swap_hands=swap_hands,
             )
-            if args.takeover:
-                own = VRTarget(
-                    teleop.node,
-                    f'/vive/{hand}/target',
-                    args.takeover_config,
-                    args.vr_gain,
-                    teleop.linear_speed,
-                    teleop.angular_speed,
-                    swap_hands=swap_hands,
-                )
-                if args.takeover == 'nudge':
-                    target = Nudge(target, own, rotation=args.nudge_rotation)
-                    teleop.node.get_logger().info(
-                        f'Nudge: touch the {hand} controller trackpad and move to offset the policy, lift to fade out'
-                    )
-                else:
-                    target = Takeover(target, own)
-                    teleop.node.get_logger().info(
-                        f'Takeover: touch the {hand} controller trackpad to drive, lift to hand back to the policy'
-                    )
             teleop.spin_vr(
                 trigger_topic=args.vr_trigger_topic or f'/vive/{hand}/trigger',
                 b_button_topic=args.vr_b_button_topic or f'/vive/{hand}/b_button',
                 home_button=args.home_button,
                 target=target,
-                takeover_trigger_topic=f'/vive/{hand}/trigger' if args.takeover else None,
             )
         elif args.input == 'plan':
             teleop.spin_vr(

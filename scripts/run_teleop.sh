@@ -9,20 +9,10 @@
 #                            with every frame. Dataset: recorder/data/datasets/NAME_measured_lead6_inpainted.
 #                            Quitting the recorder joins the exported episodes; push to the Hub afterwards.
 #   --record                 run the RethoughtAI recorder below the teleop
-#   --policy                 play the policy (rethought_ai scripts/run_inference) instead of VR: its TCP
-#                            target stream through the VR servo, IK and jerk-limited raw output (as
-#                            --policy-target)
-#   --policy-plan            the policy's plan through the replay stream (--input plan) instead
-#   --torque                 with --policy: setpoints to the robot-side torque loop (torque_executor.py
-#                            in the baxter-zenoh bridge container), never to Baxter; with --policy-plan:
-#                            the plan in position mode, through the torque loop only while the cuff is held
-#   --policy-target          follow the policy's TCP target stream as a VR controller (servo and IK):
-#                            for policies trained on teleop goals, which that servo was chasing
-#   --takeover [nudge]       with --policy-target: touch your controller's trackpad to drive the arm
-#                            (trigger: gripper), lift to hand back; with nudge, the policy keeps driving
-#                            and your hand motion is added as an offset that fades after you lift.
-#                            Engage the policy with rethought_ai scripts/start (or the right stick),
-#                            since the touch is then no deadman
+#   --policy, --policy-plan  play the policy (rethought_ai scripts/run_inference) through the replay
+#                            stream (--input plan)
+#   --torque                 with --policy: play the plan in position mode and hand to the robot-side
+#                            torque loop (torque_executor.py in baxter-zenoh) while the cuff is held
 #   --swap                   you stand beside Baxter, not facing it
 #   --no-gripper             the VR trigger and going home leave the gripper alone
 #   --binary-gripper [B]     the trigger (VR or the policy's gripper plan; 0 open, 1 closed) only opens or
@@ -81,7 +71,6 @@ SESSION=""
 TASK=""
 POLICY=""
 TORQUE=""
-TAKEOVER=""
 STATE_DIR=""
 NO_VIZ=1
 NO_COLLISION=""
@@ -119,13 +108,8 @@ while (( $# )); do
         --no-camera) CAMERA=""; CAMERA_SET=1 ;;
         --zed) CAMERA=1; CAMERA_SET=1; CAMERA_TYPE=zed ;;
         --realsense) CAMERA=1; CAMERA_SET=1; CAMERA_TYPE=realsense ;;
-        --policy) POLICY=target ;;
-        --policy-plan) POLICY=plan ;;
-        --policy-target) POLICY=target ;;
+        --policy|--policy-plan) POLICY=plan ;;
         --torque) TORQUE=1 ;;
-        --takeover)
-            TAKEOVER=replace
-            if [[ "${2:-}" == replace || "${2:-}" == nudge ]]; then TAKEOVER="$2"; shift; fi ;;
         --viz) NO_VIZ="" ;;
         --no-viz) NO_VIZ=1 ;;
         --no-collision-avoidance) NO_COLLISION=1 ;;
@@ -138,9 +122,6 @@ done
 if [[ -z "$CAMERA_SET" && ( -n "$RECORD" || -n "$POLICY" ) ]]; then CAMERA=1; fi
 # The control settings are the teleop's own defaults (teleop.yaml); --policy adds its own mapping
 # (vr_axes_policy.yaml) and topics in teleop_cmd.
-if [[ -n "$TAKEOVER" && "$POLICY" != target ]]; then
-    echo "ERROR: --takeover overrides a policy's target stream: use it with --policy-target." >&2; exit 1
-fi
 if [[ -n "$POLICY" && -n "$SWAP" ]]; then
     echo "ERROR: --swap with --policy would mirror the policy's targets (x/y negated)." >&2; exit 1
 fi
@@ -160,8 +141,6 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
     fi
     if [[ "$POLICY" == plan ]]; then
         policy_args=" --input plan --vr-config vr_axes_policy.yaml --vr-trigger-topic /policy/${arm}/trigger${TORQUE:+ --torque}"
-    elif [[ "$POLICY" == target ]]; then
-        policy_args=" --vr-config vr_axes_policy.yaml --vr-topic /policy/${arm}/target --vr-trigger-topic /policy/${arm}/trigger${TAKEOVER:+ --takeover $TAKEOVER}${TORQUE:+ --torque}"
     fi
     echo "echo \$\$ > '${STATE_DIR}/pane_${arm}.pid'
 trap \"touch '${STATE_DIR}/done_${arm}'\" EXIT
