@@ -26,7 +26,6 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 from .analog_io import AnalogIO
-from .base import BaxterInterface, BaxterNode
 from .camera import CameraController
 from .digital_io import DigitalIO
 from .gripper import Gripper
@@ -34,7 +33,6 @@ from .head import Head
 from .limb import Limb
 from .navigator import Navigator
 from .robot_enable import RobotEnable
-from .robust_controller import RobustController
 from .settings import (
     CHECK_VERSION,
     HEAD_PAN_ANGLE_TOLERANCE,
@@ -46,8 +44,6 @@ from .settings import (
 
 __all__ = [
     'AnalogIO',
-    'BaxterInterface',
-    'BaxterNode',
     'CameraController',
     'CHECK_VERSION',
     'DigitalIO',
@@ -58,7 +54,6 @@ __all__ = [
     'Limb',
     'Navigator',
     'RobotEnable',
-    'RobustController',
     'SDK_VERSION',
     'VERSIONS_SDK2GRIPPER',
     'VERSIONS_SDK2ROBOT',

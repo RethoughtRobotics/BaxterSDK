@@ -18,7 +18,6 @@ def generate_launch_description():
             ),
             launch_arguments={
                 'use_mock_hardware': 'true',
-                'use_ros2_control': 'true',
                 'use_rviz': LaunchConfiguration('use_rviz'),
             }.items(),
         ),
