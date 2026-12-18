@@ -11,6 +11,8 @@ import time
 import numpy as np
 import rclpy
 from rclpy.executors import SingleThreadedExecutor, TimeoutException
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import JointState
 
 import baxter_interface
 from baxter_external_devices.getch import getch
@@ -26,7 +28,7 @@ from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
-from .safety import CommandValidator, HeadKeepOut
+from .safety import CommandValidator, HeadKeepOut, RobotCollisionGuard
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
 
@@ -186,8 +188,23 @@ class Teleop:
                 inverse_dynamics=output == 'raw_id',
                 send=TorqueTargetPublisher(self.node, arm, ArmKinematics(arm)) if torque else None,
             )
+            self.raw_output.guard = RobotCollisionGuard(arm)
             if torque:  # the setpoint must not follow the measured arm: the torque loop would push it on
                 self.raw_output.max_lead = np.inf
+        self._guard = RobotCollisionGuard(arm) if output != 'velocity' else None
+        self._guard_warn_at = -np.inf
+        if self._guard is not None or (self.raw_output is not None and isinstance(self.raw_output.guard, RobotCollisionGuard)):
+            other_arm = 'right' if arm == 'left' else 'left'
+            self._other_joint_names = joint_names(other_arm)
+            other_qos = QoSProfile(
+                reliability=ReliabilityPolicy.BEST_EFFORT,
+                durability=DurabilityPolicy.VOLATILE,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=1,
+            )
+            self._other_joint_sub = self.node.create_subscription(
+                JointState, '/robot/joint_states', self._on_other_joint_states, other_qos
+            )
 
         # A terminal cannot see key release, so a key stays active for a hold window after
         # each character. The first window covers the OS auto-repeat delay (500 ms default).
@@ -289,6 +306,16 @@ class Teleop:
                 return q_set.astype(np.float32)
         return q_meas
 
+    def _on_other_joint_states(self, msg):
+        index = {name: i for i, name in enumerate(msg.name)}
+        if not all(n in index for n in self._other_joint_names):
+            return
+        q_other = [msg.position[index[n]] for n in self._other_joint_names]
+        if self._guard is not None:
+            self._guard.set_other_arm(q_other)
+        if self.raw_output is not None and isinstance(self.raw_output.guard, RobotCollisionGuard):
+            self.raw_output.guard.set_other_arm(q_other)
+
     def command_twist(self, v_ee):
         """Command joint velocities realizing the base-frame TCP twist v_ee."""
         q_meas = self._current_q()
@@ -301,6 +328,12 @@ class Teleop:
             joint_position_limits=self.joint_position_limits,
             joint_acceleration_limits=self.joint_acceleration_limits,
         )
+        if self._guard is not None and not self._guard.allows(q, q + qdot_ik * self.dt):
+            qdot_ik = np.zeros_like(qdot_ik)
+            now = time.monotonic()
+            if now - self._guard_warn_at > 1.0:
+                self._guard_warn_at = now
+                self.node.get_logger().warn('Collision guard blocked step toward obstacle')
         if self.raw_output is not None:  # the setpoint generator limits acceleration and jerk itself
             self.raw_output.command(qdot_ik, q_meas)
             sent = self.raw_output.velocity
