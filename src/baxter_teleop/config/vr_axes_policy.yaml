@@ -1,13 +1,16 @@
 ---
-# Identity base-frame mapping for policy target streams (PoseStamped in robot base frame).
+# Identity base-frame mapping for external PoseStamped target streams (`--vr-topic`).
+# Incoming targets are already scaled and smoothed in robot base coordinates.
 linear_frame: base
-base_yaw: 0
+base_yaw: 0  # deg about base +z
 linear_axes: [+x, +y, +z]
 angular_axes: [+x, +y, +z]
 linear_scale: [3.0, 3.0, 3.0]
 angular_scale: [1.0, 1.0, 3.0]
-linear_deadband: [0.0, 0.0, 0.0]
-angular_deadband: [0.0, 0.0, 0.0]
+linear_deadband: [0.0, 0.0, 0.0]  # m
+angular_deadband: [0.0, 0.0, 0.0]  # rad
 smoothing: 0.0
+# Seconds without pose updates before releasing/re-anchoring the clutch.
 release_after: 0.2
+# Must stay true for external base-frame streams so x/y axes are not negated.
 swap_hands: true
