@@ -29,7 +29,6 @@ demonstration's full length, so corrections and demos compare per second of expe
 """
 
 import argparse
-import json
 import threading
 import time
 from pathlib import Path
@@ -40,7 +39,7 @@ from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import Bool, Float32
 
 from baxter_mujoco import scenes
-from baxter_mujoco.datagen.evaluate import SAMPLE, TIMEOUT, Evaluator, seed_list
+from baxter_mujoco.datagen.evaluate import SAMPLE, TIMEOUT, Evaluator, append_row, load_rows, seed_list
 from baxter_mujoco.datagen.expert import STRETCH
 from baxter_mujoco.datagen.generate import TASKS, conditions
 from baxter_mujoco.datagen.motion import PolicyArm
@@ -185,7 +184,7 @@ class Corrector(Evaluator):
 
     def collect(self, seeds, out, corrections, timeout=TIMEOUT, randomize_lighting=True, ready=900.0):
         out = Path(out)
-        rows = [json.loads(line) for line in out.read_text().splitlines() if line.strip()] if out.exists() else []
+        rows = load_rows(out)
         done, have = {r['seed'] for r in rows}, sum(r['saved'] and r['takeover_s'] is not None for r in rows)
         print(f'{have} of {corrections} corrections already in {out}', flush=True)
         if have >= corrections:
@@ -195,8 +194,7 @@ class Corrector(Evaluator):
         for seed in (s for s in seeds if s not in done):
             layout, lighting = next(conditions(self.task, seed, randomize_lighting))
             row = self.correct(seed, layout, lighting, timeout)
-            with out.open('a') as f:
-                f.write(json.dumps(row) + '\n')
+            append_row(out, row)
             have += row['saved'] and row['takeover_s'] is not None
             what = f'takeover ({row["trigger"]}, {row["takeover_s"]} s)' if row['trigger'] else 'policy success'
             print(f'seed {seed}: {what}, {"saved" if row["saved"] else "discarded"} ({have}/{corrections})', flush=True)

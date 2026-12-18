@@ -19,6 +19,8 @@ if [[ " $* " =~ \ (-h|--help)\  ]]; then sed -n '2,/^$/{/^#/s/^# \{0,1\}//p}' "$
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WS_DIR="$(realpath "${SCRIPT_DIR}/..")"
+# shellcheck source=scripts/fleet_common.sh
+source "${SCRIPT_DIR}/fleet_common.sh"
 MODEL="$(realpath "$1")" NAME="$2" CORRECTIONS="$3"
 shift 3
 ARGS=() ROBOTS=4 SEED=3000 GPUS=1 OUT="" PUSH=1
@@ -56,9 +58,7 @@ for i in $(seq 0 $((ROBOTS - 1))); do
     pids+=($!)
     echo "robot ${i}: seeds from ${first}, ${n} corrections"
 done
-status=0
-for p in "${pids[@]}"; do wait "$p" || status=$?; done
-((status == 0)) || { echo "a sim failed (exit ${status}); see ${OUT}/robot_*.log and robot_*/logs"; exit "$status"; }
+wait_fleet "${pids[@]}" || { status=$?; echo "a sim failed (exit ${status}); see ${OUT}/robot_*.log and robot_*/logs"; exit "$status"; }
 
 cat "$OUT"/robot_*.jsonl > "$OUT/corrections.jsonl"
 python3 - "$OUT/corrections.jsonl" "$CORRECTIONS" <<'PY'
@@ -80,21 +80,8 @@ if 2 * still > len(saved):
              'chunks; see policy.log p50), so fewer --robots; not exporting')
 PY
 
-# One session of every sim's episodes, renumbered in sim order
-MERGED="$OUT/merged/$NAME"
-rm -rf "$OUT/merged"
-mkdir -p "$MERGED"
-mapfile -t sessions < <(find "$OUT" -mindepth 3 -maxdepth 3 -path "$OUT/robot_*/sessions/$NAME" | sort -V)
-k=0
-for d in "${sessions[@]}"; do
-    [[ -f "$MERGED/baxter.yaml" ]] || cp "$d/baxter.yaml" "$MERGED/"
-    mapfile -t episodes < <(find "$d" -mindepth 1 -maxdepth 1 -name 'episode_*' | sort -V)
-    for e in "${episodes[@]}"; do
-        ln -s "$e" "$MERGED/$(printf 'episode_%03d' "$k")"
-        k=$((k + 1))
-    done
-done
-echo "merged ${k} episodes -> ${MERGED}"
+merge_fleet_sessions "$OUT" "$NAME"
+MERGED="$MERGED_DIR"
 
 mapfile -t logs < <(find "$OUT" -mindepth 2 -maxdepth 2 -path "$OUT/robot_*/fleet.npz" | sort -V)
 CORRECTIONS=1 LOG_DIR="$OUT/finish" "${WS_DIR}/docker/sim/eval.sh" --name "correct_${NAME}_finish" \

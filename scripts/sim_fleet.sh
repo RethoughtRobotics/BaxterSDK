@@ -16,6 +16,8 @@ if [[ " $* " =~ \ (-h|--help)\  ]]; then sed -n '2,/^$/{/^#/s/^# \{0,1\}//p}' "$
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WS_DIR="$(realpath "${SCRIPT_DIR}/..")"
+# shellcheck source=scripts/fleet_common.sh
+source "${SCRIPT_DIR}/fleet_common.sh"
 NAME="$1" EPISODES="$2"
 shift 2
 GEN_ARGS=() ROBOTS=10 SEED=0 GPUS=1 OUT="" PUSH=1
@@ -48,26 +50,11 @@ for i in $(seq 0 $((ROBOTS - 1))); do
     pids+=($!)
     echo "robot ${i}: seed $((SEED + i)), ${n} episodes"
 done
-status=0
-for p in "${pids[@]}"; do wait "$p" || status=$?; done
-((status == 0)) || { echo "a robot failed (exit ${status}); see ${OUT}/robot_*.log and robot_*/logs"; exit "$status"; }
+wait_fleet "${pids[@]}" || { status=$?; echo "a robot failed (exit ${status}); see ${OUT}/robot_*.log and robot_*/logs"; exit "$status"; }
 
-# One session of every robot's episodes, renumbered in robot order
-MERGED="$OUT/merged/$NAME"
-rm -rf "$OUT/merged"
-mkdir -p "$MERGED"
-mapfile -t sessions < <(find "$OUT" -mindepth 3 -maxdepth 3 -path "$OUT/robot_*/sessions/$NAME" | sort -V)
-k=0
-for d in "${sessions[@]}"; do
-    [[ -f "$MERGED/baxter.yaml" ]] || cp "$d/baxter.yaml" "$MERGED/"
-    mapfile -t episodes < <(find "$d" -mindepth 1 -maxdepth 1 -name 'episode_*' | sort -V)
-    for e in "${episodes[@]}"; do
-        ln -s "$e" "$MERGED/$(printf 'episode_%03d' "$k")"
-        k=$((k + 1))
-    done
-done
-echo "merged ${k} episodes -> ${MERGED}"
-((k == EPISODES)) || { echo "expected ${EPISODES} episodes, got ${k}; not exporting"; exit 1; }
+merge_fleet_sessions "$OUT" "$NAME"
+MERGED="$MERGED_DIR"
+((MERGED_COUNT == EPISODES)) || { echo "expected ${EPISODES} episodes, got ${MERGED_COUNT}; not exporting"; exit 1; }
 
 mapfile -t logs < <(find "$OUT" -mindepth 2 -maxdepth 2 -path "$OUT/robot_*/fleet.npz" | sort -V)
 LOG_DIR="$OUT/finish" MOUNT="$OUT" "${WS_DIR}/docker/sim/eval.sh" --name "fleet_${NAME}_finish" \
