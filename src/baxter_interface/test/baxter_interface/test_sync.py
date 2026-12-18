@@ -87,6 +87,37 @@ class TestSync(unittest.TestCase):
         finally:
             node.destroy_node()
 
+    def test_sequential_waits_and_idle_executor_on_same_node(self) -> None:
+        node = rclpy.create_node('test_sync_seq_reuse')
+        try:
+            flag = sync.ReadyFlag()
+            t1 = node.create_timer(0.01, flag.trigger)
+            self.assertTrue(sync.wait_ready(node, flag, timeout=1.0))
+            node.destroy_timer(t1)
+
+            ticks = 0
+
+            def tick() -> None:
+                nonlocal ticks
+                ticks += 1
+
+            self.assertTrue(
+                sync.stream_until(node, lambda: ticks >= 3, timeout=1.0, rate=100.0, body=tick)
+            )
+
+            # Attached executor not yet spinning (e.g. head_pan_gui) must still spin cleanly.
+            executor = SingleThreadedExecutor()
+            executor.add_node(node)
+            try:
+                flag2 = sync.ReadyFlag()
+                t2 = node.create_timer(0.01, flag2.trigger)
+                self.assertTrue(sync.wait_ready(node, flag2, timeout=1.0))
+                node.destroy_timer(t2)
+            finally:
+                executor.shutdown()
+        finally:
+            node.destroy_node()
+
     def test_run_timer_drives_async_action_coroutine(self) -> None:
         node = rclpy.create_node('test_sync_run_timer')
         executor = SingleThreadedExecutor()

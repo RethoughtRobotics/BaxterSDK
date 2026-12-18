@@ -34,13 +34,16 @@ import errno
 import inspect
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, TYPE_CHECKING
 from weakref import WeakKeyDictionary, WeakSet
 
 import rclpy
 from rclpy.callback_groups import CallbackGroup
 from rclpy.node import Node
 from rclpy.task import Future
+
+if TYPE_CHECKING:
+    from rclpy.executors import Executor
 
 
 class Signal:
@@ -74,6 +77,35 @@ class Signal:
             self._functions.discard(slot)
 
 
+def _active_executor(node: Node) -> Executor | None:
+    """Return the executor currently managing ``node``, ignoring stale references."""
+    executor = getattr(node, 'executor', None)
+    if executor is None or node not in executor.get_nodes():
+        return None
+    return executor
+
+
+def _is_spinning_remotely(node: Node) -> bool:
+    """Return True when another thread is actively spinning ``node``'s executor."""
+    executor = _active_executor(node)
+    return executor is not None and bool(executor.is_spinning)
+
+
+def _spin_until(node: Node, future: Future, timeout: float | None) -> None:
+    """Spin ``node`` until ``future`` finishes without leaving a stale executor."""
+    executor = _active_executor(node)
+    if executor is not None:
+        executor.spin_until_future_complete(future, timeout_sec=timeout)
+        return
+    try:
+        rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
+    finally:
+        # rclpy removes node from global_executor._nodes on exit but leaves node.executor set.
+        stale = getattr(node, 'executor', None)
+        if stale is not None and node not in stale.get_nodes():
+            node.executor = None
+
+
 class ReadyFlag:
     """Event/Future latch triggered directly by subscription callbacks without polling."""
 
@@ -99,14 +131,14 @@ class ReadyFlag:
             return True
         notimeout = timeout < 0.0 or timeout == float('inf')
         sec = None if notimeout else timeout
-        if getattr(node, 'executor', None) is None:
+        if not _is_spinning_remotely(node):
             with self._lock:
                 if self._event.is_set():
                     return True
                 done: Future = Future()
                 self._future = done
             try:
-                rclpy.spin_until_future_complete(node, done, timeout_sec=sec)
+                _spin_until(node, done, sec)
             finally:
                 with self._lock:
                     self._future = None
@@ -164,7 +196,7 @@ def stream_until(
     wait_guard = None if notimeout else timeout + max(0.5, interval * 5.0)
     state: dict[str, Any] = {'ok': False, 'err': None}
     woke = threading.Event()
-    done: Future | None = Future() if getattr(node, 'executor', None) is None else None
+    done: Future | None = None if _is_spinning_remotely(node) else Future()
 
     def complete(ok: bool, err: OSError | None = None) -> None:
         state['ok'], state['err'] = ok, err
@@ -189,7 +221,7 @@ def stream_until(
         on_tick()
         if not woke.is_set():
             if done is not None:
-                rclpy.spin_until_future_complete(node, done, timeout_sec=wait_guard)
+                _spin_until(node, done, wait_guard)
             else:
                 woke.wait(timeout=wait_guard)
     finally:
