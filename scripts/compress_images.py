@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """JPEG copies of camera topics on <topic>/compressed (sensor_msgs/CompressedImage), for rollout
 recordings: raw images are ~3 GB a minute. Stands in for image_transport's compressed plugin,
-which is not installed (apt: ros-kilted-image-transport-plugins).
+which is not installed (apt: ros-${ROS_DISTRO}-image-transport-plugins).
 A copy is published only when no one else supplies <topic>/compressed: a camera driver (the ZED publishes its
 own, JPEG quality 95) always wins, and between this and the RethoughtAI recorder's compressor the one already
 publishing keeps on. Two copies of each frame doubled every bag and the inpainting node's input.

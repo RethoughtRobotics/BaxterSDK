@@ -7,16 +7,13 @@
 
 ![Baxter Bridge overview diagram](assets/overview.png)
 
-ROS 2 port of the Baxter robot SDK and MoveIt2 integration. Requires the [Baxter Bridge](https://github.com/RethoughtRobotics/baxter-zenoh) to be running.
+ROS 2 port of the Baxter robot SDK, MoveIt2 integration, cartesian teleoperation, and MuJoCo simulation. Hardware operation requires the [Baxter Bridge](https://github.com/RethoughtRobotics/baxter-zenoh) to be running.
 
 ---
 
 ```bash
 git clone git@github.com:RethoughtRobotics/BaxterSDK.git
-```
-
-```bash
-cd ~/BaxterSDK
+cd BaxterSDK
 ```
 
 ## 1. One-time setup
@@ -30,7 +27,7 @@ rosdep install --from-paths src --ignore-src -r -y
 **Build**
 
 ```bash
-colcon build
+colcon build --symlink-install
 source install/setup.bash
 ```
 
@@ -38,32 +35,53 @@ source install/setup.bash
 
 ## 2. Each session
 
-**Start the bridge first** (in a separate terminal, see [Baxter Bridge](https://github.com/RethoughtRobotics/baxter-zenoh))
-
-**Source the workspace**
+Start the [Baxter Bridge](https://github.com/RethoughtRobotics/baxter-zenoh) first in a separate terminal, then source the workspace:
 
 ```bash
 source install/setup.bash
 ```
 
-**Terminal 1 - Enable the robot, then start the joint action server**
+### MoveIt2 with RViz
 
 ```bash
 ros2 run baxter_tools enable_robot -e
-ros2 run baxter_interface joint_trajectory_action_server
-```
-
-**Terminal 2 - Launch MoveIt2 with RViz**
-
-```bash
 ros2 launch baxter_moveit_config baxter.launch.py
 ```
+
+`baxter_moveit_config` starts `baxter_ros2_control` automatically and exposes the standard `FollowJointTrajectory` action servers for both arms.
+
+### Bringup (VR teleop, kinesthetic teaching, or policy execution)
+
+```bash
+# VR teleop (defaults from baxter_bringup/config/robot.yaml and baxter_teleop/config/vr.yaml)
+ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
+
+# Kinesthetic teaching by hand (with cuff gravity compensation)
+ros2 launch baxter_bringup robot.launch.py mode:=hand arm:=both
+
+# Policy execution with cuff torque corrections
+ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
+```
+
+See [baxter_bringup/README.md](src/baxter_bringup/README.md) and [baxter_teleop/README.md](src/baxter_teleop/README.md) for configuration options and keyboard teleop usage.
+
+### MuJoCo simulation
+
+```bash
+src/baxter_mujoco/launch_sim.sh --ros
+```
+
+Then run MoveIt2 or bringup with `sim:=true` (for example, `ros2 launch baxter_bringup robot.launch.py mode:=vr sim:=true`).
 
 ---
 
 ## 3. Examples
 
 ```bash
+# Tuck or untuck arms
+ros2 run baxter_tools tuck_arms -u
+ros2 run baxter_tools tuck_arms -t
+
 # Joint position file playback
 ros2 run baxter_examples joint_position_file_playback -f <file>
 
@@ -76,6 +94,22 @@ ros2 run baxter_examples head_wobbler
 # Gripper cuff control
 ros2 run baxter_examples gripper_cuff_control
 ```
+
+---
+
+## Packages
+
+| Package | Purpose |
+|---|---|
+| `src/baxter_bringup` | Unified ROS 2 launch bringup (`robot.launch.py`) and stack config (`config/robot.yaml`) |
+| `src/baxter_teleop` | Cartesian teleoperation (VR, keyboard, cuff, policy plan execution, self-collision guard) |
+| `src/baxter_ros2_control` | `ros2_control` hardware interface bridging Baxter topics to standard controllers |
+| `src/baxter_moveit_config` | MoveIt2 configuration and launch files |
+| `src/baxter_mujoco` | Standalone MuJoCo simulation with ROS 2 topic bridge |
+| `src/baxter_interface` | Python SDK (limbs, grippers, head, cameras, digital/analog I/O) |
+| `src/baxter_tools` | CLI utilities (`enable_robot`, `tuck_arms`, `camera_control`, `smoke_test`) |
+| `src/baxter_examples` | Example scripts ported from the original SDK |
+| `src/baxter_common`, `src/baxter_description`, `src/rethink_ee_description` | Message definitions, URDFs, and end-effector descriptions |
 
 ---
 
@@ -116,7 +150,7 @@ If no messages appear, check the bridge first.
 The robot must be in a safe state (e-stop released, no faults). Check the head display for error indicators, then:
 
 ```bash
-ros2 run baxter_interface robot_enable
+ros2 run baxter_tools enable_robot -e
 ```
 
 </details>
