@@ -391,8 +391,8 @@ return_type BaxterSystemHardware::read(const rclcpp::Time &, const rclcpp::Durat
 {
   bool newly_synced = false;
   {
-    std::lock_guard<std::mutex> lock(state_mutex_);
-    if (!rx_received_) {
+    std::unique_lock<std::mutex> lock(state_mutex_, std::try_to_lock);
+    if (!lock.owns_lock() || !rx_received_) {
       return return_type::OK;
     }
     pos_state_ = rx_pos_;
