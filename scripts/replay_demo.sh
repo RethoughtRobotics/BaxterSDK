@@ -1,7 +1,7 @@
 #!/bin/bash
 # Replay a recorded demo on the arms (joint space) by pose, by force, or both, and compare.
 # Usage: scripts/replay_demo.sh EPISODE [--mode pose|force|both] [options]
-#   EPISODE         bag folder, e.g. ../rethought_ai/recorder/data/SweepTrash_Kin/episode_000
+#   EPISODE         bag folder, e.g. ../rethought_ai/recorder/data/<Session>/episode_000
 #   --mode          pose (stiff joint servo), force (torque mode), both (default)
 #   --out DIR       write the comparison report (default: data/replays/<time>_<episode>/)
 #   --bag           record a bag of all topics during the replay (into --out/bag/)

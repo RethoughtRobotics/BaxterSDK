@@ -10,14 +10,12 @@ What is played is one curve through the joint knots already played (the last HIS
 plan's: a cubic smoothing spline per joint (penalty LAM on the second derivative), position, velocity
 and acceleration from the same curve. The plan's future is known, so the smoothing is zero-phase and
 adds no lag, and the knots already played keep the curve close to what is playing where a new plan
-takes over. A plan played from its own start instead (replay.Trajectory per plan) kinked every 40 ms:
-on the robot, a policy through the runtime's ramp merge, 1.00 rad/s^2 rms commanded acceleration
-against 0.61 this way (offline, its own chunks), and 0.66 for a joint replay of a demo.
+takes over. A plan played from its own start instead (replay.Trajectory per plan) kinks at each replanning step:
+this spline approach produces substantially lower commanded acceleration than raw chunk stepping.
 
 The smoothing spline passes near its knots, not through them, so a new curve need not start where the
-old one is now. When a new plan's joints differ from the old (a policy's next chunk disagreeing with
-the last: 7 to 39 mm and up to 18 deg on SweepTrash), that gap was a step of up to 0.05 rad in one
-5 ms setpoint. Each new curve is therefore continued from the setpoint playing now: the difference
+old one is now. When a new plan's joints differ from the old (consecutive chunks disagreeing slightly),
+that gap would step the setpoint in one 5 ms tick. Each new curve is therefore continued from the setpoint playing now: the difference
 in position, velocity and acceleration decays to zero over BLEND s along a quintic, the polynomial
 of least degree matching all three at both ends (Craig, Introduction to Robotics, 3rd ed., 7.3), so
 the inverse dynamics feedforward sees a continuous acceleration too.

@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WS_DIR="$(realpath "${SCRIPT_DIR}/..")"
 SIM_DIR="${SIM_DIR:-${WS_DIR}/src/baxter_mujoco}"
 RAI_DIR="${RAI_DIR:-$(realpath -m "${WS_DIR}/../rethought_ai")}"
-DATA_DIR="${DATA_DIR:-$(realpath -m "${WS_DIR}/../data")}"  # FinalProject/data: every recording and result
+DATA_DIR="${DATA_DIR:-$(realpath -m "${WS_DIR}/../data")}"  # workspace data folder: every recording and result
 PY="${PY:-${WS_DIR}/.venv-ros/bin/python}"  # ROS Python + ruckig (scripts/setup_uv.sh)
 
 # Detect active or newest supported ROS 2 distribution (lyrical, kilted, jazzy)

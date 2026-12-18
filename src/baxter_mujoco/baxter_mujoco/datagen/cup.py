@@ -1,11 +1,9 @@
-"""BlueCupRedContainer: pick the cup up and put it in the container.
+"""Cup-to-container scene: pick the cup up and put it in the container.
 
-Grasped from straight above by its wall, one finger inside the cup, as in the real demonstrations
-(BlueCupRedContainer_kin_pose, 56 episodes; the gripper opens 4.2 cm, less than the cup). Their TCP is
-at the fingertips, which close 1.5 cm above the table, but the real extended fingers reach about 11 cm
-below the palm and the sim gripper's only 6.2 cm: grasped that low in the sim, the rim jams into the
-palm and the cup stays wedged when the fingers open. So the sim grasps the wall's upper part, the rim
-clear of the palm. Layouts lie inside the real cup and release ranges (scenes.sample_layout).
+Grasped from straight above by its wall, one finger inside the cup (the gripper opens 4.2 cm,
+less than the cup). In simulation the rim would jam into the shorter sim palm if grasped as low as
+on the real extended fingers, so the sim grasps the upper part of the wall with the rim clear of
+the palm. Layouts lie inside the configured cup and release ranges (scenes.sample_layout).
 
 Mid-attempt (CupTask.replan) the expert resumes the same plan from the state the arm and the cup are
 in: the cup held, it carries it on (lifting it first if it is low); the cup let go in the container,
@@ -31,14 +29,13 @@ HOVER = 0.12  # m above grasp height, for the approach and the carry
 RELEASE_CLEARANCE = 0.01  # m, the cup's base above the container's rim when let go
 RELEASE_Z = scenes.TABLE_TOP + scenes.CONTAINER_HEIGHT + RELEASE_CLEARANCE + (GRASP_Z - scenes.TABLE_TOP)
 CLOSE_HOLD, OPEN_HOLD = 1.0, 0.8  # s, holding still while the gripper closes, opens
-# The measured gripper (0 open .. 1 closed) closed on the cup's wall: BlueCupRedContainer_sim's labels
-# hold 0.87 while the cup is carried
+# The measured gripper (0 open .. 1 closed) closed on the cup's wall while carrying
 GRIP_CLOSED = 0.87
 GRIPPING = 0.5  # gripper (0 open .. 1 closed) above which the hand holds, or tries to hold, the cup
 AT = 0.01  # m, the TCP at a waypoint
 GRIP_DONE = 0.05  # of a close or open left: done (the measured gripper drifts by about this much)
 UPRIGHT = 0.87  # cos 30 deg: the cup's axis this close to vertical can be grasped from above
-# The right arm in every real demonstration (all 56 within 0.004 rad), out of the left arm's way
+# Parked right arm pose out of the left arm's workspace
 RIGHT_PARKED = (-0.3747, -1.2165, -0.4253, 1.5647, 0.3527, 1.3000, -1.7491)  # rad, s0 .. w2
 
 

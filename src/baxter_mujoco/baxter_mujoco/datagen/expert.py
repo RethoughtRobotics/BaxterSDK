@@ -2,16 +2,13 @@
 been had it taken over there.
 
 Task.replan gives the plan from the state the sim reports (the TCP, the gripper, the objects); a
-chunk samples it as BlueCupRedContainer_sim's actions are recorded: HORIZON steps at FPS of
+chunk samples it at HORIZON steps at FPS of
 [x y z qx qy qz qw gripper], the measured TCP (labels "measured", no lead) and the measured gripper
 (0 open .. 1 closed), step 0 the state now. The targets keep PolicyArm.follow's timing (a minimum-jerk
 move per waypoint, then its gripper command, then its hold, all STRETCH times longer as it runs them);
 the measured TCP trails them by LAG s and the gripper moves at GRIP_RATE towards the task's closed
 value GRIP_DELAY s after a command. An arm on one of the expert's moves is taken over where the expert
-would be on it; elsewhere a moving arm's first move starts at its speed. Fitted on 10 episodes of
-BlueCupRedContainer_sim (0, 6 .. 54), from every third frame once the arm moves: the chunk's first 16
-positions are a median 1.9 mm from the recorded labels (95th percentile 14 mm), 0.9% of frames more
-than 3 cm (long transit moves, where the sim arm leaves the straight line), the gripper 0.004.
+would be on it; elsewhere a moving arm's first move starts at its speed.
 
 Offline, over evaluator bags (python -m baxter_mujoco.datagen.expert BAG...): the attempt's states at
 FPS from the engage to the release, on the bag's recording clock, each taking the latest message at or
