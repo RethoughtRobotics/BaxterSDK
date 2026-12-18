@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pinocchio as pin
-import rclpy
+from rclpy.executors import SingleThreadedExecutor
 
 from .settings import joint_names
 
@@ -151,25 +151,50 @@ class ArmKinematics:
         v_wrist = v - np.cross(w, R @ self.tcp_offset)
         return np.concatenate([v_wrist, w]).astype(np.float32)
 
-    def measure_tcp_offset(self, node, limb, read_q, num_samples=10, sample_period=0.02, timeout=3.0):
+    def measure_tcp_offset(
+        self,
+        node,
+        limb,
+        read_q,
+        num_samples=10,
+        sample_period=0.02,
+        timeout=3.0,
+        executor=None,
+    ):
         """Set the TCP offset to the robot endpoint expressed in the wrist frame, averaged over samples.
 
         The endpoint includes the configured gripper and fingers. Without one in `timeout` seconds
         the offset stays at the URDF gripper frame. read_q() gives the current joints.
         """
+        active_executor = executor or getattr(node, 'executor', None)
+        if active_executor is not None and node in active_executor.get_nodes():
+            spin_executor = active_executor
+            owns_executor = False
+        else:
+            spin_executor = SingleThreadedExecutor()
+            spin_executor.add_node(node)
+            owns_executor = True
+
         samples = []
         deadline = time.monotonic() + timeout
         next_sample = time.monotonic()
-        while len(samples) < num_samples and time.monotonic() < deadline:
-            rclpy.spin_once(node, timeout_sec=0.005)
-            if time.monotonic() < next_sample:
-                continue
-            pose = limb.endpoint_pose()
-            if pose and 'position' in pose:
-                T = np.asarray(self.wrist_transform(read_q()), dtype=np.float32)
-                p = np.asarray(pose['position'], dtype=np.float32)
-                samples.append(T[:3, :3].T @ (p - T[:3, 3]))
-                next_sample = time.monotonic() + sample_period
+        try:
+            while len(samples) < num_samples and time.monotonic() < deadline:
+                spin_executor.spin_once(timeout_sec=0.005)
+                if time.monotonic() < next_sample:
+                    continue
+                pose = limb.endpoint_pose()
+                if pose and 'position' in pose:
+                    T = np.asarray(self.wrist_transform(read_q()), dtype=np.float32)
+                    p = np.asarray(pose['position'], dtype=np.float32)
+                    samples.append(T[:3, :3].T @ (p - T[:3, 3]))
+                    next_sample = time.monotonic() + sample_period
+        finally:
+            if owns_executor:
+                spin_executor.remove_node(node)
+                spin_executor.shutdown()
+                if getattr(node, 'executor', None) is spin_executor:
+                    node.executor = None
         if not samples:
             node.get_logger().warn('No endpoint state received; using the URDF gripper frame as TCP.')
             return
