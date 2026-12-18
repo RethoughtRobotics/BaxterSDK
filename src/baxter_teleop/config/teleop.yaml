@@ -14,7 +14,10 @@ defaults:
   output: raw_id
   servo_feedback: setpoint  # measured or setpoint: what the pose servo closes on
   posture_gain: 0.5  # 1/s, null-space pull of the elbow toward untuck (0 = off)
+  joint_accel_scale: 0.5  # scale on joint_limits.acceleration and raw jerk limits
   vr_gain: 2.0  # 1/s, how fast the TCP closes the gap to the VR target
+  vr_linear_speed: 0.3  # m/s cap for VR / trajectory / plan inputs
+  vr_angular_speed: 1.0  # rad/s cap for VR / trajectory / plan inputs
   vr_config: vr_axes_raw_id.yaml  # VR axis map, a path or a file in config/
 
 # Joint limits the teleop holds the arm to, in joint order s0 s1 e0 e1 w0 w1 w2.

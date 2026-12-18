@@ -38,9 +38,10 @@
 #   --no-collision-avoidance Baxter's own collision avoidance off while each arm's teleop runs (its
 #                            suppress topic at 10 Hz), so the hands can come close, e.g. in two-arm
 #                            assembly; nothing then stops the arms hitting each other or the body
-#   --zed                    use the ZED camera as third_eye (default)
-#   --realsense              use the RealSense D435i as third_eye
-#   --no-camera              do not start the third_eye camera
+#   --camera                 start the third_eye camera (default when recording or running a policy)
+#   --zed                    use the ZED camera as third_eye (implies --camera; default camera type)
+#   --realsense              use the RealSense D435i as third_eye (implies --camera)
+#   --no-camera              do not start the third_eye camera (default for manual teleop)
 #   --viz                    open Rerun viewer and live correction plot GUIs (off by default)
 #   --no-viz                 disable viewer/plot GUIs (default; kept for compatibility)
 #   teleop options           any option of python -m baxter_teleop, listed below
@@ -80,7 +81,8 @@ GIVEN_ARM=""
 ARGS=()  # passed to every teleop, each element one argument
 SWAP=""
 RECORD=""
-CAMERA=1
+CAMERA=""
+CAMERA_SET=""
 CAMERA_TYPE=zed
 SESSION=""
 TASK=""
@@ -121,10 +123,10 @@ while (( $# )); do
             fi
             TASK="${SESSION//_/ }"
             RECORD=1 ;;
-        --camera) CAMERA=1 ;;
-        --no-camera) CAMERA="" ;;
-        --zed) CAMERA=1; CAMERA_TYPE=zed ;;
-        --realsense) CAMERA=1; CAMERA_TYPE=realsense ;;
+        --camera) CAMERA=1; CAMERA_SET=1 ;;
+        --no-camera) CAMERA=""; CAMERA_SET=1 ;;
+        --zed) CAMERA=1; CAMERA_SET=1; CAMERA_TYPE=zed ;;
+        --realsense) CAMERA=1; CAMERA_SET=1; CAMERA_TYPE=realsense ;;
         --policy) POLICY=target; STEER=${STEER:-1} ;;
         --policy-plan) POLICY=plan ;;
         --policy-target) POLICY=target ;;
@@ -144,6 +146,7 @@ while (( $# )); do
     shift
 done
 [[ -z "$ARMS" && -z "$GIVEN_ARM" ]] && ARMS="left right"
+if [[ -z "$CAMERA_SET" && ( -n "$RECORD" || -n "$POLICY" ) ]]; then CAMERA=1; fi
 # The control settings are the teleop's own defaults (teleop.yaml); --policy adds its own mapping
 # (vr_axes_policy.yaml) and topics in teleop_cmd.
 if [[ -n "$TAKEOVER" && "$POLICY" != target ]]; then

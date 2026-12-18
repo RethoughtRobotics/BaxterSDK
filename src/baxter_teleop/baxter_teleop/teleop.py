@@ -60,7 +60,7 @@ class Teleop:
     KEY_SPEEDS = (0.20, 0.8)  # keyboard TCP speeds (m/s, rad/s)
     # VR servo speed caps (m/s, rad/s): high enough not to clip normal hand motion while
     # the joint velocity limits remain active.
-    VR_SPEEDS = (2.0, 5.0)
+    VR_SPEEDS = (DEFAULTS['vr_linear_speed'], DEFAULTS['vr_angular_speed'])
     # After a position-mode move Baxter ignores velocity commands briefly (~1.4-1.9 s); wait
     # that out at home.
     HOME_SETTLE = 2.0  # s
@@ -74,7 +74,7 @@ class Teleop:
         output=DEFAULTS['output'],
         ik='bounded',
         posture_gain=DEFAULTS['posture_gain'],
-        joint_accel_scale=1.0,
+        joint_accel_scale=DEFAULTS['joint_accel_scale'],
         servo_feedback=None,
         frame='base',
         tcp_offset=None,
