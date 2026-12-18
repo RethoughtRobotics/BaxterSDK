@@ -27,6 +27,7 @@
 
 import collections
 from copy import deepcopy
+import math
 import threading
 
 from baxter_core_msgs.msg import (
@@ -40,6 +41,36 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64
+
+
+def step_joint_positions(
+    cmd,
+    vel,
+    targets,
+    measured,
+    dt,
+    max_vel=0.5,
+    max_acc=1.2,
+    max_lead=0.15,
+):
+    """Advance `cmd` and `vel` one step toward `targets` with distance-independent speed limits."""
+    for joint, target in targets.items():
+        if joint not in cmd:
+            continue
+        prev = cmd[joint]
+        err = target - prev
+        v_brake = math.sqrt(2.0 * max_acc * abs(err))
+        speed = min(max_vel, v_brake)
+        v_des = speed if err > 0.0 else (-speed if err < 0.0 else 0.0)
+        dv = max(-max_acc * dt, min(max_acc * dt, v_des - vel.get(joint, 0.0)))
+        next_pos = prev + (vel.get(joint, 0.0) + dv) * dt
+        if (target - next_pos) * err <= 0.0:
+            next_pos = target
+        if max_lead > 0.0 and joint in measured:
+            next_pos = max(measured[joint] - max_lead, min(measured[joint] + max_lead, next_pos))
+        cmd[joint] = next_pos
+        vel[joint] = 0.0 if dt <= 0.0 else (next_pos - prev) / dt
+    return cmd
 
 
 class Limb(object):
@@ -490,12 +521,11 @@ class Limb(object):
         @return: True if positions reached (or test aborted), False on timeout
         """
         cmd = self.joint_angles()
+        vel = {j: 0.0 for j in cmd}
+        dt = 0.01
 
-        def filtered_cmd():
-            # First Order Filter - 0.2 Hz Cutoff
-            for joint in positions.keys():
-                cmd[joint] = 0.012488 * positions[joint] + 0.98751 * cmd[joint]
-            return cmd
+        def ramped_cmd():
+            return step_joint_positions(cmd, vel, positions, self.joint_angles(), dt)
 
         def genf(joint, angle):
             def joint_diff():
@@ -504,7 +534,7 @@ class Limb(object):
             return joint_diff
 
         diffs = [genf(j, a) for j, a in positions.items() if j in cmd]
-        self.set_joint_positions(filtered_cmd())
+        self.set_joint_positions(ramped_cmd())
         return sync.stream_until(
             self._node,
             test=lambda: (
@@ -516,5 +546,5 @@ class Limb(object):
             ),
             rate=100,
             raise_on_error=False,
-            body=lambda: self.set_joint_positions(filtered_cmd()),
+            body=lambda: self.set_joint_positions(ramped_cmd()),
         )

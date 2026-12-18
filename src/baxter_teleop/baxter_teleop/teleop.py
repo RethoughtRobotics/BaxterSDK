@@ -373,6 +373,11 @@ class Teleop:
             self.limb.set_joint_velocities(zero)
             time.sleep(self.dt)
         self.velocity_output.at_rest()
+        # Drain queued button callbacks received while blocking so B cannot re-trigger immediately.
+        self._spin_pending()
+        self._home_requested = False
+        if self._vr is not None:
+            self._vr.take_b_press()
         if reached:
             self.node.get_logger().info('At the untuck pose.')
         else:
