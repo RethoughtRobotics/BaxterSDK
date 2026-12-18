@@ -6,10 +6,13 @@
        description="Enable color/gamma/vignetting processing (false = passthrough)"/>
   <arg name="jpeg_quality" default="90"
        description="JPEG compression quality (1-100)"/>
+  <arg name="autostart" default="true"
+       description="Automatically configure and activate the lifecycle node on startup"/>
 
   <node pkg="baxter_interface" exec="cameras" name="cameras" output="screen">
     <param name="config_file" value="$(var config_file)"/>
     <param name="enabled" value="$(var enabled)"/>
     <param name="jpeg_quality" value="$(var jpeg_quality)"/>
+    <param name="autostart" value="$(var autostart)"/>
   </node>
 </launch>
