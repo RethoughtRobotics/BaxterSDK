@@ -106,7 +106,7 @@ class GripperActionServer(object):
 
         params = {}
         params[ee + '_timeout'] = _param(ee + '_timeout', 5.0)
-        params[ee + '_goal'] = _param(ee + '_goal', 0.1)
+        params[ee + '_goal'] = _param(ee + '_goal', 5.0)
         params[ee + '_velocity'] = _param(ee + '_velocity', 50.0)
         params[ee + '_moving_force'] = _param(ee + '_moving_force', 40.0)
         params[ee + '_holding_force'] = _param(ee + '_holding_force', 30.0)
