@@ -203,13 +203,46 @@ class RobotCollisionGuard:
             q[self._other_iq] = self._other_q
         return q
 
+    def _active_pairs(self, qf):
+        """Return active `(min_distance, pair_index)` tuples within `margin`, sorted worst-first."""
+        pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata, qf)
+        pin.computeCollisions(self._geom, self._gdata, False)
+        cols = [i for i, r in enumerate(self._gdata.collisionResults) if r.isCollision()]
+        if not cols:
+            return []
+        return sorted(
+            ((float(pin.computeDistance(self._geom, self._gdata, i).min_distance), i) for i in cols),
+            key=lambda item: item[0],
+        )
+
+    def _pair_min_distance(self, qf, pair_indices):
+        pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata, qf)
+        return float(min(pin.computeDistance(self._geom, self._gdata, i).min_distance for i in pair_indices))
+
+    def _pair_gradient(self, qf, idx, eps=1e-4):
+        """Return `(d0, unit_normal)` in active-arm coordinates for collision pair `idx`."""
+        pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata, qf)
+        d0 = float(pin.computeDistance(self._geom, self._gdata, idx).min_distance)
+        grad = np.zeros(len(self._arm_iq), dtype=float)
+        for j, iq in enumerate(self._arm_iq):
+            q_eps = qf.copy()
+            q_eps[iq] += eps
+            pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata, q_eps)
+            grad[j] = (float(pin.computeDistance(self._geom, self._gdata, idx).min_distance) - d0) / eps
+        norm = float(np.linalg.norm(grad))
+        return d0, (grad / norm if norm > 1e-6 else None)
+
     def is_clear(self, q_arm):
         """Return True when `q_arm` has no active collision within `margin`."""
         return not pin.computeCollisions(self._model, self._data, self._geom, self._gdata, self._full_q(q_arm), True)
 
     def min_distance(self, q_arm):
         """Minimum signed distance (m) across all guarded pairs at `q_arm`."""
-        pin.computeDistances(self._model, self._data, self._geom, self._gdata, self._full_q(q_arm))
+        qf = self._full_q(q_arm)
+        active = self._active_pairs(qf)
+        if active:
+            return active[0][0]
+        pin.computeDistances(self._model, self._data, self._geom, self._gdata, qf)
         if not self._gdata.distanceResults:
             return np.inf
         return float(min(r.min_distance for r in self._gdata.distanceResults))
@@ -220,7 +253,15 @@ class RobotCollisionGuard:
             return True
         if q_from is None:
             return False
-        return self.min_distance(q_to) >= self.min_distance(q_from) - 1e-4
+        qf_to = self._full_q(q_to)
+        active_to = self._active_pairs(qf_to)
+        if not active_to:
+            return True
+        qf_from = self._full_q(q_from)
+        active_from = self._active_pairs(qf_from)
+        if active_from:
+            return active_to[0][0] >= active_from[0][0] - 1e-4
+        return active_to[0][0] >= self._pair_min_distance(qf_from, [i for _, i in active_to]) - 1e-4
 
     def project(self, q, qdot, dt):
         """Project `qdot` to avoid stepping deeper into collisions while allowing tangent sliding.
@@ -233,43 +274,36 @@ class RobotCollisionGuard:
         if self.is_clear(q_next):
             return qdot, None
         qf = self._full_q(q)
-        pin.computeDistances(self._model, self._data, self._geom, self._gdata, qf)
-        active = sorted(
-            ((r.min_distance, i) for i, r in enumerate(self._gdata.distanceResults) if r.min_distance < self._margin),
-            key=lambda item: item[0],
-        )
+        active = self._active_pairs(qf)
         if not active:
-            pin.computeDistances(self._model, self._data, self._geom, self._gdata, self._full_q(q_next))
-            active = sorted(
-                ((r.min_distance, i) for i, r in enumerate(self._gdata.distanceResults) if r.min_distance < self._margin),
-                key=lambda item: item[0],
-            )
+            active = self._active_pairs(self._full_q(q_next))
         if not active:
             return qdot, None
 
         cp = self._geom.collisionPairs[active[0][1]]
         pair_name = f'{self._geom.geometryObjects[cp.first].name} <-> {self._geom.geometryObjects[cp.second].name}'
         out = qdot.copy()
-        eps = 1e-4
         clipped = False
-        for d_cur, idx in active[:2]:
-            pin.framesForwardKinematics(self._model, self._data, qf)
-            pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata)
-            d0 = pin.computeDistance(self._geom, self._gdata, idx).min_distance
-            grad = np.zeros(len(self._arm_iq), dtype=float)
-            for j, iq in enumerate(self._arm_iq):
-                q_eps = qf.copy()
-                q_eps[iq] += eps
-                pin.framesForwardKinematics(self._model, self._data, q_eps)
-                pin.updateGeometryPlacements(self._model, self._data, self._geom, self._gdata)
-                grad[j] = (pin.computeDistance(self._geom, self._gdata, idx).min_distance - d0) / eps
-            norm = float(np.linalg.norm(grad))
-            if norm <= 1e-6:
+        normals = []
+        for d_cur, idx in active[:4]:
+            d0, n = self._pair_gradient(qf, idx)
+            if n is None:
                 continue
-            n = grad / norm
+            normals.append((idx, d0, n))
             dot = float(np.dot(n, out))
             min_out = max(0.0, min(0.25, 4.0 * (0.5 * self._margin - d_cur)))
             if dot < min_out:
                 out = out + (min_out - dot) * n
                 clipped = True
+
+        # Compensate finite-step curvature so projected tangent slides stay accepted by allows().
+        if dt > 0.0 and normals:
+            qf_out = self._full_q(q + out * dt)
+            for idx, d0, n in normals:
+                target_d = min(d0 - 5e-5, self._margin + 2e-5)
+                d_after = self._pair_min_distance(qf_out, (idx,))
+                if d_after < target_d:
+                    out = out + min(0.25, (target_d - d_after) / dt) * n
+                    clipped = True
+
         return out.astype(qdot.dtype), (pair_name if clipped else None)
