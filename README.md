@@ -67,10 +67,7 @@ ros2 launch baxter_moveit_config baxter.launch.py
 # VR teleop (defaults from baxter_bringup/config/robot.yaml and baxter_teleop/config/vr.yaml)
 ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
 
-# Kinesthetic teaching by hand (with cuff gravity compensation)
-ros2 launch baxter_bringup robot.launch.py mode:=hand arm:=both
-
-# Policy execution with cuff torque corrections
+# Hand-guided demos and policy execution (plan executor + cuff torque)
 ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
 ```
 

@@ -44,11 +44,6 @@ def test_vr_mode_both_arms_launches_two_teleop_nodes() -> None:
     assert not any(isinstance(a, IncludeLaunchDescription) for a in actions)
 
 
-def test_hand_mode_launches_no_teleop_nodes() -> None:
-    actions = robot_launch.build_actions(_defaults(mode='hand', arm='both', sim='true'))
-    assert not any(isinstance(a, Node) for a in actions)
-
-
 def test_policy_mode_enables_plan_and_torque() -> None:
     actions = robot_launch.build_actions(
         _defaults(mode='policy', arm='both', torque='true', no_gripper='true', sim='true')
@@ -65,8 +60,8 @@ def test_policy_mode_enables_plan_and_torque() -> None:
 
 def test_session_launches_recorder_process(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv('RAI_DIR', str(tmp_path))
-    actions = robot_launch.build_actions(_defaults(mode='hand', arm='left', session='Plug_In_Lamp', sim='true'))
-    procs = [a for a in actions if isinstance(a, ExecuteProcess)]
+    actions = robot_launch.build_actions(_defaults(mode='policy', arm='left', session='Plug_In_Lamp', sim='true'))
+    procs = [a for a in actions if type(a) is ExecuteProcess]
     assert len(procs) == 1
 
 
@@ -95,6 +90,7 @@ def test_defaults_yaml_loads_and_cli_overrides_custom_yaml(tmp_path: Path) -> No
     'overrides',
     [
         {'mode': 'invalid'},
+        {'mode': 'hand'},
         {'arm': 'middle'},
         {'mode': 'policy', 'swap': 'true'},
         {'camera_type': 'webcam'},

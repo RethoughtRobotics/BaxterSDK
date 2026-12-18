@@ -10,10 +10,7 @@ source install/setup.bash
 # VR teleoperation (default mode)
 ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
 
-# Kinesthetic teaching by hand (gravity compensation via cuff)
-ros2 launch baxter_bringup robot.launch.py mode:=hand arm:=both
-
-# Policy execution (plan executor with cuff torque corrections)
+# Hand-guided demos and policy execution (plan executor + cuff torque)
 ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
 
 # Simulation (skips hardware cameras and bridge assumptions)
@@ -35,7 +32,7 @@ Pass `config:=/path/to/custom.yaml` to override fields from a custom file, or ov
 | Argument | Default (`robot.yaml` / `vr.yaml`) | Description |
 |---|---|---|
 | `config` | `""` | Optional custom YAML file overlaid on `robot.yaml` and `vr.yaml` |
-| `mode` | `vr` | `vr`, `hand`, or `policy` |
+| `mode` | `vr` | `vr` or `policy` |
 | `arm` | `both` | `left`, `right`, or `both` |
 | `sim` | `false` | Simulation mode (`true` disables hardware camera nodes) |
 | `camera` | `auto` | Overhead camera (`auto`, `true`, `false`) |

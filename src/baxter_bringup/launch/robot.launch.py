@@ -2,8 +2,8 @@
 
 Examples:
     ros2 launch baxter_bringup robot.launch.py mode:=vr arm:=both
-    ros2 launch baxter_bringup robot.launch.py mode:=hand session:=Plug_In_Lamp
-    ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both torque:=true
+    ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
+    ros2 launch baxter_bringup robot.launch.py mode:=policy session:=Plug_In_Lamp torque:=true
 """
 
 import glob
@@ -125,8 +125,8 @@ def build_actions(
             resolved[key] = value
 
     mode = resolved['mode'].strip().lower()
-    if mode not in ('vr', 'hand', 'policy'):
-        raise ValueError(f"mode must be 'vr', 'hand', or 'policy', got '{mode}'")
+    if mode not in ('vr', 'policy'):
+        raise ValueError(f"mode must be 'vr' or 'policy', got '{mode}'")
 
     arm_arg = resolved['arm'].strip().lower()
     if arm_arg not in ('left', 'right', 'both'):
@@ -311,7 +311,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'mode',
             default_value='',
-            description='Operating mode: vr, hand, or policy (empty uses config YAML)',
+            description='Operating mode: vr or policy (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'arm',
