@@ -1,5 +1,0 @@
----
-# Saved joint configurations in order [s0, s1, e0, e1, w0, w1, w2] (rad).
-right_elbow_candidate:
-  arm: right
-  positions: [-0.1279, -0.5102, 1.1259, 1.6069, -0.5813, 1.0642, -0.0571]
