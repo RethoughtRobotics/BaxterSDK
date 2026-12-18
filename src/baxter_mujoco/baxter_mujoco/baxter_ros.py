@@ -513,7 +513,7 @@ def main():
     parser.add_argument('--empty', action='store_true', help='no objects in reach (for controller tests)')
     parser.add_argument('--no-table', action='store_true', help='no table: the arms can reach down freely')
     parser.add_argument(
-        '--scene', choices=('lift', 'cup'), default='lift', help='cup: BlueCupRedContainer in the lab of lab.toml'
+        '--scene', choices=('lift', 'cup'), default='lift', help='cup: tabletop cup scene configured in lab.toml'
     )
     parser.add_argument(
         '--no-inverse-dynamics',
