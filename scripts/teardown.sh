@@ -49,3 +49,8 @@ if [[ -n "$shm" ]]; then
 fi
 
 $DRY || echo "Teardown done: no ROS processes, daemons or routers left (ros2 restarts its daemon on next use)."
+bridge_ids=$(docker ps --format '{{.ID}} {{.Command}}' 2>/dev/null | awk '/run_bridge\.sh/{print $1}')
+if [[ -n "$bridge_ids" ]]; then
+    # shellcheck disable=SC2086
+    echo "Note: bridge container still running. To stop it: docker stop" $bridge_ids
+fi
