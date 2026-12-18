@@ -1,67 +1,37 @@
 ---
-# Baxter teleop settings, in one place (read by baxter_teleop/settings.py).
-#
-# defaults: every entry point starts from these (the teleop, `python -m baxter_teleop`, which
-# scripts/run_teleop.sh runs, the Teleop class, and the scripted trajectory the benchmark and
-# compare_ik.sh drive). The command-line option of the same name, dashes for underscores
-# (--servo-feedback), overrides each one. Tuned on the robot.
-#
-# Edit here, then `colcon build --packages-select baxter_teleop` to install the change.
+# Default settings for baxter_teleop (loaded by settings.py; rebuild package after edits).
 
 defaults:
-  # velocity, raw or raw_id: a jerk-limited raw position setpoint with inverse dynamics (raw
-  # modes bypass Baxter's collision avoidance)
   output: raw_id
-  servo_feedback: setpoint  # measured or setpoint: what the pose servo closes on
-  posture_gain: 0.5  # 1/s, null-space pull of the elbow toward untuck (0 = off)
-  joint_accel_scale: 0.5  # scale on joint_limits.acceleration and raw jerk limits
-  vr_gain: 2.0  # 1/s, how fast the TCP closes the gap to the VR target
-  vr_linear_speed: 0.3  # m/s cap for VR / trajectory / plan inputs
-  vr_angular_speed: 1.0  # rad/s cap for VR / trajectory / plan inputs
-  vr_config: vr_axes_raw_id.yaml  # VR axis map, a path or a file in config/
+  servo_feedback: setpoint
+  posture_gain: 0.5
+  joint_accel_scale: 0.5
+  vr_gain: 2.0
+  vr_linear_speed: 0.3
+  vr_angular_speed: 1.0
+  vr_config: vr_axes_raw_id.yaml
 
-# Joint limits the teleop holds the arm to, in joint order s0 s1 e0 e1 w0 w1 w2.
+# Joint order: s0, s1, e0, e1, w0, w1, w2.
 joint_limits:
-  # rad/s: the URDF joint velocity limits scaled by 0.8 for margin.
-  velocity: [1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]
-  # rad/s^2, matched to Ruckig limits; step commands ring Baxter's wrist.
-  acceleration: [4.0, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0]
-  # rad: the URDF joint position limits, except e1: kept from straightening past 0.35 rad,
-  # where the arm becomes nearly singular.
-  position_low: [-1.70168, -2.147, -3.05418, 0.35, -3.059, -1.5708, -3.059]
-  position_high: [1.70168, 1.047, 3.05418, 2.618, 3.059, 2.094, 3.059]
+  velocity: [1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]  # rad/s
+  acceleration: [4.0, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0]  # rad/s^2
+  position_low: [-1.70168, -2.147, -3.05418, 0.35, -3.059, -1.5708, -3.059]  # rad
+  position_high: [1.70168, 1.047, 3.05418, 2.618, 3.059, 2.094, 3.059]  # rad
 
-# The TCP: the point the servo moves and policies observe. Its orientation is always the wrist's
-# ({arm}_wrist, the w2 joint: the hand and gripper frames below it are not rotated). Its position is
-# an offset in that wrist frame, one of:
-#   measured   the robot's endpoint (endpoint_state, which includes the configured gripper and
-#              fingers); the URDF gripper frame when there is none
-#   urdf       the URDF {arm}_gripper frame: 0.13855 m along the wrist's z
-#   [x, y, z]  metres in the wrist frame
-# --tcp-offset Z on the command line sets [0, 0, Z]. Recordings store the offset used, in this frame,
-# as tcp_offset in /teleop/{arm}/config.
 tcp:
-  offset: measured
+  offset: measured  # 'measured', 'urdf', or [x, y, z] in wrist frame (m)
 
-# Cuff steering (on with run_teleop.sh --policy, inputs/steer.py). Joint order s0 s1 e0 e1 w0 w1 w2.
+# Cuff steering parameters (used when --steer is enabled).
 steer:
-  # N m s/rad: TCP mobility limits (~37 mm/s per 10 N) with >60 deg phase margin up to 2000 N/m.
-  damping: [300, 300, 300, 300, 60, 60, 60]
-  # N m: just above the 99th percentile of filtered torque noise after taring.
-  deadband: [1.5, 1.6, 1.5, 0.5, 0.35, 0.2, 0.25]
-  decay: 0.56  # s: matched to the mean age of merged policy chunks
-  cutoff: 5.0  # Hz, of the torque filter
-  max_rate: 0.4  # rad/s, per joint
-  max_offset: 0.3  # rad, per joint
-  follow: 0.95  # the follow sliders' start, arm and wrist: the share a of the deflection the setpoint takes
-  # The top of the follow sliders: at 1 nothing pulls the held arm back to the plan (zero-g feel), so a
-  # gravity-model error lets it sag while squeezed, up to follow_max_offset; release still returns it.
+  damping: [300, 300, 300, 300, 60, 60, 60]  # N m s/rad
+  deadband: [1.5, 1.6, 1.5, 0.5, 0.35, 0.2, 0.25]  # N m
+  decay: 0.56  # s
+  cutoff: 5.0  # Hz
+  max_rate: 0.4  # rad/s
+  max_offset: 0.3  # rad
+  follow: 0.95
   max_follow: 1.0
-  follow_max_rate: 1.0  # rad/s, per joint
-  # While the cuff is held, Baxter's contact safety is suppressed and its collision flag does not pause
-  # steering: following at a near 1 trips it with no real contact. The person holding the arm is the safety.
+  follow_max_rate: 1.0  # rad/s
   suppress_contact_while_held: true
-  follow_max_offset: 0.6  # rad, per joint: past it the position hold's spring comes back
-  # rad: past this, while held, the arm is not following its setpoints (a freed arm drifts well past it). A
-  # firm push leads the rate-limited setpoint (follow_max_rate) by up to ~0.15 rad, so the margin sits above that.
-  max_tracking_error: 0.3
+  follow_max_offset: 0.6  # rad
+  max_tracking_error: 0.3  # rad
