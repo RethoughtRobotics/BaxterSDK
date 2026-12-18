@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 from rcl_interfaces.msg import IntegerRange, ParameterDescriptor, SetParametersResult
 import rclpy
-from rclpy.node import Node
+from rclpy.lifecycle import LifecycleNode, LifecycleState, TransitionCallbackReturn
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
 import yaml
@@ -110,12 +110,23 @@ def load_camera_config(
     return loaded
 
 
-class CamerasNode(Node):
+class CamerasNode(LifecycleNode):
     """Republish Baxter wrist camera streams with configurable image processing and JPEG output."""
 
-    def __init__(self) -> None:
-        super().__init__('cameras')
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__('cameras', **kwargs)
         self._lock = threading.Lock()
+        self._active = False
+        self._subs: list[Any] = []
+        self._pubs: dict[str, Any] = {}
+        self._jpeg_pubs: dict[str, Any] = {}
+        self._corrections: dict[str, dict[str, Any]] = {}
+        self._config_path = Path()
+        self._enabled = True
+        self._jpeg_quality = 90
+        self._cameras: list[str] = []
+        self._param_cb_registered = False
+
         self.declare_parameter(
             'config_file',
             str(default_config_path()),
@@ -145,33 +156,42 @@ class CamerasNode(Node):
                 description='Camera names under /cameras/<name>/image', read_only=True
             ),
         )
+        self.declare_parameter(
+            'autostart',
+            True,
+            ParameterDescriptor(
+                description='Configure and activate immediately on startup', read_only=True
+            ),
+        )
 
+    def on_configure(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Load camera configuration and create lifecycle publishers."""
+        del state
         self._config_path = Path(str(self.get_parameter('config_file').value))
         self._enabled = bool(self.get_parameter('enabled').value)
         self._jpeg_quality = int(self.get_parameter('jpeg_quality').value)
         self._cameras = [str(c) for c in self.get_parameter('cameras').value]
 
-        self._corrections = (
-            load_camera_config(self._config_path, self._cameras) if self._enabled else {}
-        )
+        with self._lock:
+            self._corrections = (
+                load_camera_config(self._config_path, self._cameras) if self._enabled else {}
+            )
         if self._enabled and not self._corrections:
             self.get_logger().info(
                 f'No active entries in {self._config_path}; publishing passthrough streams'
             )
-        self.add_on_set_parameters_callback(self._on_parameters)
+        if not self._param_cb_registered:
+            self.add_on_set_parameters_callback(self._on_parameters)
+            self._param_cb_registered = True
 
-        self._pubs: dict[str, Any] = {}
-        self._jpeg_pubs: dict[str, Any] = {}
+        self._pubs = {}
+        self._jpeg_pubs = {}
         for cam in self._cameras:
-            self._pubs[cam] = self.create_publisher(Image, f'/cameras/{cam}/image/processed', 1)
-            self._jpeg_pubs[cam] = self.create_publisher(
-                CompressedImage, f'/cameras/{cam}/image/processed/compressed', 1
+            self._pubs[cam] = self.create_lifecycle_publisher(
+                Image, f'/cameras/{cam}/image/processed', 1
             )
-            self.create_subscription(
-                Image,
-                f'/cameras/{cam}/image',
-                lambda msg, c=cam: self._on_image(c, msg),
-                qos_profile_sensor_data,
+            self._jpeg_pubs[cam] = self.create_lifecycle_publisher(
+                CompressedImage, f'/cameras/{cam}/image/processed/compressed', 1
             )
             corr = self._corrections.get(cam)
             if corr:
@@ -181,6 +201,61 @@ class CamerasNode(Node):
                 )
             else:
                 self.get_logger().info(f'{cam}: passthrough (no correction entry or disabled)')
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_activate(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Activate lifecycle publishers and subscribe to raw camera topics."""
+        result = super().on_activate(state)
+        if result != TransitionCallbackReturn.SUCCESS:
+            return result
+        self._subs = [
+            self.create_subscription(
+                Image,
+                f'/cameras/{cam}/image',
+                lambda msg, c=cam: self._on_image(c, msg),
+                qos_profile_sensor_data,
+            )
+            for cam in self._cameras
+        ]
+        with self._lock:
+            self._active = True
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_deactivate(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Stop receiving frames and deactivate lifecycle publishers."""
+        with self._lock:
+            self._active = False
+        for sub in self._subs:
+            self.destroy_subscription(sub)
+        self._subs = []
+        return super().on_deactivate(state)
+
+    def on_cleanup(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Destroy publishers and release loaded camera corrections."""
+        del state
+        self._destroy_entities()
+        with self._lock:
+            self._corrections = {}
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_shutdown(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Tear down subscriptions and publishers on shutdown."""
+        del state
+        self._destroy_entities()
+        return TransitionCallbackReturn.SUCCESS
+
+    def _destroy_entities(self) -> None:
+        with self._lock:
+            self._active = False
+        for sub in self._subs:
+            self.destroy_subscription(sub)
+        self._subs = []
+        for pub in self._pubs.values():
+            self.destroy_publisher(pub)
+        for pub in self._jpeg_pubs.values():
+            self.destroy_publisher(pub)
+        self._pubs = {}
+        self._jpeg_pubs = {}
 
     def _on_parameters(self, params) -> SetParametersResult:
         with self._lock:
@@ -201,10 +276,12 @@ class CamerasNode(Node):
         return SetParametersResult(successful=True)
 
     def _on_image(self, cam: str, msg: Image) -> None:
-        bgr = decode_image(msg)
         with self._lock:
+            if not self._active:
+                return
             corr = self._corrections.get(cam)
             jpeg_quality = self._jpeg_quality
+        bgr = decode_image(msg)
         if corr is not None:
             result = apply_corrections(
                 bgr, corr['vignetting'], corr['wb'], corr['gamma'], corr['lut']
@@ -235,6 +312,11 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = CamerasNode()
     try:
+        if bool(node.get_parameter('autostart').value):
+            if node.trigger_configure() != TransitionCallbackReturn.SUCCESS:
+                return
+            if node.trigger_activate() != TransitionCallbackReturn.SUCCESS:
+                return
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
