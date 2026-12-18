@@ -1,38 +1,19 @@
 baxter_interface
 ================
 
-Python interface classes and action servers for control of
-the Baxter Research Robot from Rethink Robotics ported to ROS 2
+Python interface classes and action servers for controlling the Baxter Research Robot
+in ROS 2.
 
+Module Layout
+-------------
 
-baxter_interface Repository Overview
-------------------------------------
+- ``baxter_interface/``: ``limb.py``, ``gripper.py``, ``head.py``, ``camera.py``,
+  ``digital_io.py``, ``analog_io.py``, ``navigator.py``, ``robot_enable.py``,
+  ``settings.py``, ``sync.py``.
+- ``gripper_action/`` and ``gripper_action_server.py``: gripper action server.
+- ``head_action/`` and ``head_action_server.py``: head action server.
 
-::
+.. note::
 
-     .
-     |
-     +-- src/                                  baxter_interface api
-     |   +-- baxter_interface/                 baxter component classes
-     |       +-- analog_io.py
-     |       +-- camera.py
-     |       +-- digital_io.py
-     |       +-- gripper.py
-     |       +-- head.py
-     |       +-- limb.py
-     |       +-- navigator.py
-     |       +-- robot_enable.py
-     |       +-- robust_controller.py
-     |       +-- settings.py
-     |       +-- sync.py                         executor-safe timing/signal helpers
-     |   +-- baxter_control/                   generic control utilities
-     |   +-- joint_trajectory_action/          joint trajectory action implementation
-     |   +-- gripper_action/                   gripper action implementation
-     |   +-- head_action/                      head action implementation
-     |
-     +-- scripts/                              action server executables
-     |   +-- joint_trajectory_action_server.py
-     |   +-- gripper_action_server.py
-     |   +-- head_action_server.py
-     |
-     +-- cfg/                                  dynamic reconfigure action configs
+   Arm trajectory execution uses ``baxter_ros2_control`` rather than the legacy ROS 1
+   Python joint trajectory action server.

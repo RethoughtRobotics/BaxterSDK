@@ -1,19 +1,16 @@
-baxter_interface
-================
+baxter_tools
+============
 
-Python interface classes and action servers for control of
-the Baxter Research Robot from Rethink Robotics ported to ROS 2
+Command-line utilities for robot operation and maintenance.
 
+Executables
+-----------
 
-baxter_interface Repository Overview
-------------------------------------
+- ``enable_robot``: enable, disable, reset, stop, or inspect robot state.
+- ``tuck_arms``: tuck or untuck one or both arms safely.
+- ``calibrate_gripper``: calibrate electric grippers.
+- ``calibrate_arm``: arm calibration utility.
+- ``camera_control``: list, open, close, and configure onboard cameras.
+- ``provenance``: record workspace and environment metadata.
 
-::
-
-     |
-     +-- src/
-     |   +-- baxter_tools /
-     |       +-- calibrate_arm.py
-     |       +-- camera_control.py
-     |       +-- enable_robot.py
-     |       +-- tuck_arms.py
+See :doc:`../tutorials/basic_tools` for usage examples.
