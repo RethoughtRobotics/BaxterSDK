@@ -21,18 +21,17 @@
 """Launch ros2_control controller_manager and Baxter trajectory controllers."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
-def generate_launch_description():
-    """Generate launch description for baxter_ros2_control."""
-    use_mock_hardware = LaunchConfiguration('use_mock_hardware')
-    launch_rsp = LaunchConfiguration('launch_rsp')
+def _launch_setup(context, *args, **kwargs):
+    use_mock = LaunchConfiguration('use_mock_hardware').perform(context).lower() == 'true'
+    launch_rsp = LaunchConfiguration('launch_rsp').perform(context).lower() == 'true'
+
     robot_description_content = Command([
         PathJoinSubstitution([FindExecutable(name='xacro')]),
         ' ',
@@ -40,7 +39,7 @@ def generate_launch_description():
             FindPackageShare('baxter_description'), 'urdf', 'baxter.urdf.xacro'
         ]),
         ' use_mock_hardware:=',
-        use_mock_hardware,
+        'true' if use_mock else 'false',
     ])
     robot_description = {
         'robot_description': ParameterValue(robot_description_content, value_type=str)
@@ -49,23 +48,31 @@ def generate_launch_description():
         FindPackageShare('baxter_ros2_control'), 'config', 'ros2_controllers.yaml'
     ])
 
-    rsp_node = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        parameters=[robot_description],
-        output='screen',
-        condition=IfCondition(launch_rsp),
-    )
+    actions = []
+    if launch_rsp:
+        # On real hardware the baxter-zenoh bridge owns /tf with Baxter's clock; keep this
+        # RSP off /tf so it publishes /robot_description without causing TF_OLD_DATA.
+        rsp_remappings = [] if use_mock else [('/tf', 'baxter_rsp/tf'), ('/tf_static', 'baxter_rsp/tf_static')]
+        actions.append(
+            Node(
+                package='robot_state_publisher',
+                executable='robot_state_publisher',
+                parameters=[robot_description],
+                remappings=rsp_remappings,
+                output='screen',
+            )
+        )
 
-    control_node = Node(
-        package='controller_manager',
-        executable='ros2_control_node',
-        parameters=[controllers_yaml],
-        remappings=[('/controller_manager/robot_description', '/robot_description')],
-        output='screen',
+    actions.append(
+        Node(
+            package='controller_manager',
+            executable='ros2_control_node',
+            parameters=[controllers_yaml],
+            remappings=[('/controller_manager/robot_description', '/robot_description')],
+            output='screen',
+        )
     )
-
-    spawner_nodes = [
+    actions.extend(
         Node(
             package='controller_manager',
             executable='spawner',
@@ -76,8 +83,12 @@ def generate_launch_description():
             'left_arm_controller',
             'right_arm_controller',
         )
-    ]
+    )
+    return actions
 
+
+def generate_launch_description():
+    """Generate launch description for baxter_ros2_control."""
     return LaunchDescription([
         DeclareLaunchArgument(
             'use_mock_hardware',
@@ -89,7 +100,5 @@ def generate_launch_description():
             default_value='true',
             description='Launch robot_state_publisher to provide /robot_description',
         ),
-        rsp_node,
-        control_node,
-        *spawner_nodes,
+        OpaqueFunction(function=_launch_setup),
     ])
