@@ -31,8 +31,8 @@ class VRTarget:
     while the trackpad clutch is released. A pose unchanged for `release_after` therefore
     means "released": the arm holds and is re-referenced so the current target maps onto
     the current TCP, and the next stroke continues from there. A single repeated pose does
-    not: a controller tracked at a high rate (~230 Hz) repeats its pose now and then while
-    clutched (left_v_right bag: 11% of messages), and treating each as a release dropped
+    not: a controller tracked at a high rate (~230 Hz) repeats its pose periodically while
+    clutched, and treating each repeated pose as a release would drop
     the stroke every few cycles.
 
     Translation and rotation follow `linear_frame` in `config`:

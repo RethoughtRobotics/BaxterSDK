@@ -8,8 +8,8 @@
 # The servo is the VR teleop's (run_teleop.sh defaults: --vr-gain 2 --output raw_id --servo-feedback
 # setpoint --posture-gain 0.5; scales as vr_axes_raw_id.yaml: linear 6/s, rotation 2, 2, 6/s), so the arm
 # tracks a policy goal as it tracks the operator's. No motion_scale (1:1): the policy's targets are poses.
-# The arm now trails a moving goal by ~0.15 s instead of ~0.6 s (2026-10-16 robot tests), so label or
-# run-time leads tuned for the old servo (e.g. _lead640ms datasets) over-lead and need retuning.
+# The arm trails a moving goal by ~0.15 s instead of ~0.6 s, so label or
+# run-time leads tuned for older velocity-mode lag need retuning.
 linear_frame: base
 base_yaw: 0
 linear_axes: [+x, +y, +z]

@@ -56,11 +56,11 @@ class Teleop:
     torque = False  # see __init__
 
     KEY_SPEEDS = (0.20, 0.8)  # keyboard TCP speeds (m/s, rad/s)
-    # VR servo speed caps (m/s, rad/s): above the speeds reached in circle_clockwise_20261001_184937
-    # (1.46 m/s, 4.1 rad/s) so they rarely bind; the joint velocity limits still do.
+    # VR servo speed caps (m/s, rad/s): high enough not to clip normal hand motion while
+    # the joint velocity limits remain active.
     VR_SPEEDS = (2.0, 5.0)
-    # After a position-mode move Baxter ignores velocity commands until ~1.4-1.9 s after it ends
-    # (rollouts Clean-SmolVLA*, ACT_Rollout; 20 ms otherwise): wait that out at home.
+    # After a position-mode move Baxter ignores velocity commands briefly (~1.4-1.9 s); wait
+    # that out at home.
     HOME_SETTLE = 2.0  # s
     GRIPPER_VELOCITY = 80.0  # % of the electric gripper's max speed (SDK default 50)
     DT = 0.01  # s: the key read timeout each cycle, and the IK's step
@@ -398,7 +398,7 @@ class Teleop:
                     # command's torque (in raw_id, the motion's inverse dynamics feedforward) until
                     # the command timeout, which flings the free arm. A position hold at the current
                     # angles replaces that command at once, as at a stroke end; the cuff keeps the
-                    # arm in zero-g over it (reports/2026-10-20-cuff-takeover). Then command nothing,
+                    # arm in zero-g over it. Then command nothing,
                     # and re-anchor the target so the next stroke or policy step continues from where
                     # the hand leaves the arm instead of pulling it back.
                     if moving:

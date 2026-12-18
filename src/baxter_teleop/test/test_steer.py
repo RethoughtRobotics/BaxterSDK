@@ -14,7 +14,7 @@ from baxter_teleop.teleop import ESC, Teleop
 
 DT = 0.005
 KEYS = ('damping', 'deadband', 'decay', 'cutoff', 'max_rate', 'max_offset')
-# The merge of multi_task_dit: ages of the chunks in the merged plan, and their weights.
+# Ages of chunks in a merged multi-horizon plan, and their weights.
 AGES = np.array([0.22, 0.38, 0.54, 0.70, 0.86])
 WEIGHTS = np.array([0.15, 0.24, 0.22, 0.20, 0.19])
 

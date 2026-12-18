@@ -21,12 +21,10 @@ defaults:
 joint_limits:
   # rad/s: the URDF joint velocity limits scaled by 0.8 for margin.
   velocity: [1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2]
-  # rad/s^2, as franka-vr-teleop's Ruckig limits. Step commands (up to 500 rad/s^2 in
-  # circle_clockwise_20261001_184937) ring Baxter's wrist.
+  # rad/s^2, matched to Ruckig limits; step commands ring Baxter's wrist.
   acceleration: [4.0, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0]
-  # rad: the URDF joint position limits, except e1: the elbow is kept from straightening past
-  # 0.35 rad, where the arm becomes singular (condition number 9-14 bent against 100-1000+
-  # straight in circle_clockwise_20261001_184937).
+  # rad: the URDF joint position limits, except e1: kept from straightening past 0.35 rad,
+  # where the arm becomes nearly singular.
   position_low: [-1.70168, -2.147, -3.05418, 0.35, -3.059, -1.5708, -3.059]
   position_high: [1.70168, 1.047, 3.05418, 2.618, 3.059, 2.094, 3.059]
 
@@ -42,15 +40,13 @@ joint_limits:
 tcp:
   offset: measured
 
-# Cuff steering (on with run_teleop.sh --policy, inputs/steer.py). Worked in
-# reports/2026-11-05-cuff-corrections. Joint order s0 s1 e0 e1 w0 w1 w2.
+# Cuff steering (on with run_teleop.sh --policy, inputs/steer.py). Joint order s0 s1 e0 e1 w0 w1 w2.
 steer:
-  # N m s/rad: TCP mobility up to 0.0037 (m/s)/N over a rollout, 37 mm/s per 10 N. Phase margin is
-  # above 60 degrees to a loop stiffness of 2000 N/m; start here.
+  # N m s/rad: TCP mobility limits (~37 mm/s per 10 N) with >60 deg phase margin up to 2000 N/m.
   damping: [300, 300, 300, 300, 60, 60, 60]
-  # N m: the 99th percentile of the filtered torque's departure from a 2 s old tare, in a rollout.
+  # N m: just above the 99th percentile of filtered torque noise after taring.
   deadband: [1.5, 1.6, 1.5, 0.5, 0.35, 0.2, 0.25]
-  decay: 0.56  # s: the mean age of the merged chunks, multi_task_dit (24 steps, every 4, ramp 4), served on lamb
+  decay: 0.56  # s: matched to the mean age of merged policy chunks
   cutoff: 5.0  # Hz, of the torque filter
   max_rate: 0.4  # rad/s, per joint
   max_offset: 0.3  # rad, per joint

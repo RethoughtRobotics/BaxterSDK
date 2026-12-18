@@ -6,10 +6,9 @@ import time
 
 import baxter_interface
 
-# s: a squeeze counts at once, a release only after the switch has read open this long. The switch chatters while
-# held: of 193 open spells in the 2026-12-15 recordings, 50 lasted under 50 ms and 92 under 200 ms, and each false
-# release jerked the arm. A person cannot let go and grip again much faster than a reaction time (~0.2 s), so a
-# shorter open is the switch, not the hand; the cost is a release noticed 0.2 s late.
+# s: a squeeze counts at once, a release only after the switch has read open this long. The switch chatters
+# briefly (< 50-200 ms) while held, and false releases jerk the arm. A human release-and-regrip is slower
+# than ~0.2 s, so shorter openings are switch bounce rather than a real release.
 RELEASE_DEBOUNCE = 0.2
 
 

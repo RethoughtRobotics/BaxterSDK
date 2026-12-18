@@ -11,7 +11,7 @@ class DampedLeastSquaresIK:
     singular_threshold, so the hand tracks exactly in the open workspace, rising smoothly to
     `damping` as it goes to 0 near a singularity (mostly the straightened elbow, e1 -> 0), which
     bounds the joint speeds there at 1 / (2 damping) per unit of hand speed. Typical poses have a
-    smallest singular value of ~0.2; the elbow-straight pose in the left_v_right bag reached 0.001.
+    smallest singular value of ~0.2, dropping near 0.001 when the elbow is fully extended.
 
     Baxter has 7 joints for a 6-DOF end-effector task, leaving one redundant degree of
     freedom (mostly elbow swing: e0 with s0/w0). With posture_gain > 0 it is pulled toward
@@ -83,9 +83,8 @@ class DampedLeastSquaresIK:
         qdot = self._pinv(J) @ v
         if self.posture is not None and self.posture_gain > 0.0:
             # Projected with the undamped pseudo-inverse: I - pinv(J) J is then exactly the null
-            # space. Built from the damped one it is not, and the pull moved the hand (38-55 mm per
-            # 100 mm in the 2026-10-05 trial). pinv(J) J is a projector, so this stays bounded
-            # near singularities.
+            # space. Built from the damped one it is not, causing null-space pull to move the hand
+            # significantly. pinv(J) J is a projector, so this stays bounded near singularities.
             null = np.eye(n, dtype=np.float32) - np.linalg.pinv(J) @ J
             qdot = qdot + null @ (self.posture_gain * (self.posture - q_np))
         with np.errstate(divide='ignore', invalid='ignore'):
