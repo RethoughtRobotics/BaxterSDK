@@ -169,9 +169,9 @@ def parser():
     p.add_argument(
         '--joint-accel-scale',
         type=float,
-        default=1.0,
-        help='scale the joint acceleration limits (4 rad/s^2 shoulder/elbow, 6 wrist); raw outputs overshoot '
-        'reversals when the servo asks for more than the limit allows',
+        default=DEFAULTS['joint_accel_scale'],
+        help='scale the joint acceleration limits (4 rad/s^2 shoulder/elbow, 6 wrist; default: %(default)s); '
+        'raw outputs overshoot reversals when the servo asks for more than the limit allows',
     )
     p.add_argument(
         '--posture-gain',
@@ -198,10 +198,16 @@ def parser():
         help="TCP as [0, 0, Z] in the wrist frame, metres (default: teleop.yaml's tcp.offset)",
     )
     p.add_argument(
-        '--linear-speed', type=float, default=None, help='key speed / VR cap in m/s (default: keys 0.20, VR 2.0)'
+        '--linear-speed',
+        type=float,
+        default=None,
+        help=f'key speed / VR cap in m/s (default: keys 0.20, VR {DEFAULTS["vr_linear_speed"]})',
     )
     p.add_argument(
-        '--angular-speed', type=float, default=None, help='key speed / VR cap in rad/s (default: keys 0.8, VR 5.0)'
+        '--angular-speed',
+        type=float,
+        default=None,
+        help=f'key speed / VR cap in rad/s (default: keys 0.8, VR {DEFAULTS["vr_angular_speed"]})',
     )
     p.add_argument('--key-hold-initial', type=float, default=0.55, help='seconds a first keypress stays active')
     p.add_argument('--max-linear-velocity', type=float, default=1.40, help='max linear velocity in m/s')
