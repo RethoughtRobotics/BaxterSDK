@@ -10,7 +10,6 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 
 from .inputs.plan import PlanTarget
-from .inputs.trajectory import TrajectoryTarget
 from .inputs.vr import Nudge, Takeover, VRTarget
 from .settings import DEFAULTS, servo_feedback_for
 from .teleop import Teleop
@@ -28,34 +27,12 @@ def parser():
     p.add_argument('--arm', choices=['left', 'right'], default='right', help='arm to control (default: right)')
     p.add_argument(
         '--input',
-        choices=['keyboard', 'vr', 'trajectory', 'plan'],
+        choices=['keyboard', 'vr', 'plan'],
         default='keyboard',
-        help="command source; 'trajectory': timed TCP paths (--trajectory-topic) with the VR trigger and B button; "
-        "'plan': a policy's timed TCP plan (--trajectory-topic) played as replay plays a demo (output replay)",
+        help="command source; 'plan': a policy's timed TCP plan (--trajectory-topic) played by the replay stream",
     )
     p.add_argument(
         '--trajectory-topic', default=None, help='timed TCP path topic, nav_msgs/Path (default: /policy/{arm}/path)'
-    )
-    p.add_argument(
-        '--feedforward',
-        choices=['on', 'off'],
-        default='on',
-        help="trajectory input: add the path's own velocity to the servo (default: on)",
-    )
-    p.add_argument(
-        '--interpolation',
-        choices=['linear', 'cubic', 'smooth'],
-        default='linear',
-        help="trajectory input: 'smooth' takes the pose and its velocity from a smoothing spline fit (default: linear)",
-    )
-    p.add_argument(
-        '--trajectory-end',
-        choices=['hold', 'continue'],
-        default='hold',
-        help="trajectory input past its last pose: hold it, or continue the last segment's velocity (default: hold)",
-    )
-    p.add_argument(
-        '--trajectory-shift', type=float, default=0.0, help='trajectory input: evaluate the path this many s later'
     )
     p.add_argument(
         '--vr-topic', default=None, help='VR target topic (default: /vive/{arm}/target from libsurvive_ros2)'
@@ -83,16 +60,6 @@ def parser():
         nargs='+',
         default=None,
         help='VR B button topic(s), a press on any sends the arm home (default: /vive/{arm}/b_button)',
-    )
-    p.add_argument(
-        '--steer',
-        action='store_true',
-        help="a policy's plan or target stream: a held cuff steers it, position control kept, instead of zero-g",
-    )
-    p.add_argument(
-        '--stiffness',
-        action='store_true',
-        help="steer (as --steer) by stiffness: a held cuff softens the arm on the plan by the node's stiffness slider (inputs/stiffness.py)",
     )
     p.add_argument(
         '--torque',
@@ -226,19 +193,12 @@ def main(argv=None):
         p.error('--binary-gripper B: above 0 and at most 0.5 (B and 1 - B must not cross)')
     if args.takeover and (args.input != 'vr' or args.vr_topic is None):
         p.error("--takeover needs --input vr following a policy's target (--vr-topic)")
-    args.steer = args.steer or args.stiffness
-    if args.steer and not (args.input == 'plan' or (args.input == 'vr' and args.vr_topic is not None)):
-        p.error(
-            "--steer steers a policy: use it with --input plan or --input vr following a policy's target (--vr-topic)"
-        )
-    if args.steer and args.input == 'vr' and args.output == 'velocity':
-        p.error('--steer adds to a streamed setpoint: use it with --output raw or raw_id')
-    if args.torque and (args.steer or (args.output not in ('raw', 'raw_id') and args.input != 'plan')):
-        p.error('--torque replaces --steer and needs --output raw or raw_id, or --input plan (torque while held)')
+    if args.torque and args.output not in ('raw', 'raw_id') and args.input != 'plan':
+        p.error('--torque needs --output raw or raw_id, or --input plan (torque while held)')
     if args.input == 'plan':  # a plan is played by the replay stream, never through the servo and IK
         args.output = 'replay'
     args.servo_feedback = servo_feedback_for(args.output, args.servo_feedback)
-    if args.input in ('vr', 'trajectory', 'plan'):
+    if args.input in ('vr', 'plan'):
         args.vr_config = config_file(args.vr_config)
         args.takeover_config = config_file(args.takeover_config)
         vr_linear, vr_angular = Teleop.VR_SPEEDS
@@ -322,8 +282,6 @@ def main(argv=None):
                 home_button=args.home_button,
                 target=target,
                 takeover_trigger_topic=f'/vive/{hand}/trigger' if args.takeover else None,
-                steer=args.steer,
-                stiffness=args.stiffness,
             )
         elif args.input == 'plan':
             teleop.spin_vr(
@@ -331,28 +289,6 @@ def main(argv=None):
                 b_button_topic=args.vr_b_button_topic or f'/vive/{hand}/b_button',
                 home_button=args.home_button,
                 target=PlanTarget(teleop.node, args.trajectory_topic or f'/policy/{args.arm}/path', teleop.kinematics),
-                steer=args.steer,
-                stiffness=args.stiffness,
-            )
-        elif args.input == 'trajectory':
-            # The VR policy servo's gain and per-axis scales, so a path is chased as a VR target is
-            vr = yaml.safe_load(config['vr_config'])
-            teleop.spin_vr(
-                trigger_topic=args.vr_trigger_topic or f'/policy/{args.arm}/trigger',
-                b_button_topic=args.vr_b_button_topic or f'/vive/{hand}/b_button',
-                home_button=args.home_button,
-                target=TrajectoryTarget(
-                    teleop.node,
-                    args.trajectory_topic or f'/policy/{args.arm}/path',
-                    args.vr_gain,
-                    teleop.linear_speed,
-                    teleop.angular_speed,
-                    scale=vr['linear_scale'] + vr['angular_scale'],
-                    feedforward=args.feedforward == 'on',
-                    interpolation=args.interpolation,
-                    end=args.trajectory_end,
-                    shift=args.trajectory_shift,
-                ),
             )
         else:
             teleop.spin()

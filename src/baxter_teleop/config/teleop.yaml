@@ -20,18 +20,3 @@ joint_limits:
 
 tcp:
   offset: measured  # 'measured', 'urdf', or [x, y, z] in wrist frame (m)
-
-# Cuff steering parameters (used when --steer is enabled).
-steer:
-  damping: [300, 300, 300, 300, 60, 60, 60]  # N m s/rad
-  deadband: [1.5, 1.6, 1.5, 0.5, 0.35, 0.2, 0.25]  # N m
-  decay: 0.56  # s
-  cutoff: 5.0  # Hz
-  max_rate: 0.4  # rad/s
-  max_offset: 0.3  # rad
-  follow: 0.95
-  max_follow: 1.0
-  follow_max_rate: 1.0  # rad/s
-  suppress_contact_while_held: true
-  follow_max_offset: 0.6  # rad
-  max_tracking_error: 0.3  # rad

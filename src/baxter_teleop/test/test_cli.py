@@ -1,4 +1,4 @@
-"""The command line: what --steer reaches, and the combinations it refuses."""
+"""The command line: policy chains (--input plan, --torque, --takeover) and invalid combinations."""
 
 import os
 import types
@@ -13,9 +13,11 @@ CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 
 class FakeTeleop:
     VR_SPEEDS = (0.5, 1.0)
+    init_kwargs = None
     spun = None
 
     def __init__(self, **kwargs):
+        FakeTeleop.init_kwargs = kwargs
         self.node = types.SimpleNamespace(get_logger=lambda: types.SimpleNamespace(info=print))
         self.tcp_offset = np.zeros(3)
         self.ik = self.kinematics = None
@@ -39,9 +41,10 @@ def run(monkeypatch):
     monkeypatch.setattr(cli.rclpy, 'shutdown', lambda: None)
 
     def main(*argv):
+        FakeTeleop.init_kwargs = None
         FakeTeleop.spun = None
         cli.main(['--arm', 'left', '--vr-config', 'vr_axes_policy.yaml', *argv])
-        return FakeTeleop.spun
+        return FakeTeleop.init_kwargs, FakeTeleop.spun
 
     return main
 
@@ -50,19 +53,20 @@ TARGET = ('--input', 'vr', '--vr-topic', '/policy/left/target')
 
 
 @pytest.mark.parametrize('chain', [TARGET, ('--input', 'plan')])
-def test_steer_reaches_the_spin_of_both_policy_chains(run, chain):
-    assert run(*chain, '--steer')['steer'] is True
-    assert run(*chain)['steer'] is False
+def test_torque_reaches_both_policy_chains(run, chain):
+    init_kw, spun = run(*chain, '--torque')
+    assert init_kw['torque'] is True
+    assert spun is not None
 
 
 @pytest.mark.parametrize(
     'argv',
     [
-        ('--input', 'vr', '--steer'),  # a person's own controller, no policy to steer
-        ('--input', 'trajectory', '--vr-topic', '/policy/left/target', '--steer'),
-        (*TARGET, '--output', 'velocity', '--steer'),  # no streamed setpoint to add to
+        ('--input', 'vr', '--takeover'),  # no policy --vr-topic
+        ('--input', 'plan', '--takeover'),
+        (*TARGET, '--output', 'velocity', '--torque'),
     ],
 )
-def test_steer_is_refused_without_a_policy_stream(run, argv):
+def test_invalid_policy_flag_combinations_are_refused(run, argv):
     with pytest.raises(SystemExit):
         run(*argv)

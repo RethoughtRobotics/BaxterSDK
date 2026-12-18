@@ -351,7 +351,6 @@ def main(argv=None):
     )
     parser.add_argument('--no-gripper', action='store_true', help='leave the grippers alone')
     parser.add_argument('--until', type=float, default=None, help="replay only the demo's first SECONDS")
-    parser.add_argument('--out', default=None, help='write the comparison with the demo into this folder')
     parser.add_argument('--runs', type=int, default=1, help='play the same command this many times (default: 1)')
     parser.add_argument('--tcp', action='store_true', help="play joints rebuilt from the demo's TCP path (pose mode)")
     parser.add_argument('--bag', action='store_true', help='record a bag of all topics during the replay')
@@ -412,14 +411,6 @@ def main(argv=None):
             print('Bag saved')
         node.destroy_node()
         rclpy.shutdown()
-    if args.out:
-        from .diagnostics.replay_comparison import write_report
-
-        settings = {
-            'episode': str(Path(args.episode).resolve()),
-            **{k: v for k, v in vars(args).items() if k != 'episode'},
-        }
-        print(write_report(args.out, demo, runs, arms, settings))
 
 
 if __name__ == '__main__':
