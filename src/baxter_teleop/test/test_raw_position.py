@@ -93,3 +93,18 @@ def test_while_held_yields_to_collision_wall():
     wall['active'] = False
     send(sp)
     assert len(held.sent) == 2
+
+
+def test_while_held_unlatch_while_stopped_does_not_freeze_on_resume():
+    free, held, cuff = [], [], {'held': True}
+    arm = np.full(7, 0.3)
+    send = WhileHeld(free.append, held.append, lambda: cuff['held'], lambda: arm)
+    sp = Setpoint(np.full(7, 0.9), np.zeros(7), np.zeros(7))
+
+    # Cuff held while streaming, then stream stops, cuff released, and unlatch() called before resume.
+    send(sp)
+    cuff['held'] = False
+    send.unlatch()
+    send(sp)
+    assert len(free) == 1
+    np.testing.assert_allclose(free[-1].position, sp.position)

@@ -353,6 +353,8 @@ class Teleop:
         """Stop the raw setpoint stream, if any, and put the arm on position hold where it is."""
         if self.raw_output is not None:
             self.raw_output.stop()
+        if hasattr(self, '_while_held'):
+            self._while_held.unlatch()
         if not self.torque or self.torque_when_held:
             self.limb.exit_control_mode()
 
@@ -551,10 +553,10 @@ class Teleop:
                 target.reset()
                 if self.raw_output.active:
                     self.raw_output.hold_at(self._current_q())
-                    self._while_held.unlatch()
                     self._release_hold_until = time.monotonic() + 0.3
                 else:
                     self.limb.set_joint_positions(self.limb.joint_angles())
+                self._while_held.unlatch()
             elif (
                 cuff_was_squeezed
                 and not squeezed
