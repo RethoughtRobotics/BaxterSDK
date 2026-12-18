@@ -1,13 +1,18 @@
 ---
-# VR controller -> TCP frame mapping.
+# VR controller -> TCP frame mapping (`baxter_teleop --input vr --vr-config vr_axes.yaml`).
+# Each list maps TCP [x, y, z] to a signed controller axis using x, y, z once each.
 linear_axes: [+z, -x, -y]
 angular_axes: [+z, -x, +y]
 
+# Per-axis velocity scale applied before speed caps (effective gain = vr_gain * scale).
 linear_scale: [2.0, 2.0, 2.0]
 angular_scale: [1.5, 1.5, 1.5]
 
+# Per-axis deadband subtracted from stroke deltas to ignore small hand jitter.
 linear_deadband: [0.002, 0.002, 0.002]  # m
 angular_deadband: [0.06, 0.06, 0.06]  # rad
 
+# Exponential target smoothing while clutched (0 disables smoothing).
 smoothing: 0.5
+# True drives this arm with the opposite hand's controller.
 swap_hands: false
