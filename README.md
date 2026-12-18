@@ -27,7 +27,7 @@ rosdep install --from-paths src --ignore-src -r -y
 **Build**
 
 ```bash
-colcon build --symlink-install
+colcon build --base-paths src --symlink-install
 source install/setup.bash
 ```
 
@@ -110,6 +110,18 @@ ros2 run baxter_examples gripper_cuff_control
 | `src/baxter_tools` | CLI utilities (`enable_robot`, `tuck_arms`, `camera_control`, `smoke_test`) |
 | `src/baxter_examples` | Example scripts ported from the original SDK |
 | `src/baxter_common`, `src/baxter_description`, `src/rethink_ee_description` | Message definitions, URDFs, and end-effector descriptions |
+
+---
+
+## Ecosystem
+
+| Repository | Purpose |
+|---|---|
+| [baxter-zenoh](https://github.com/RethoughtRobotics/baxter-zenoh) | Dockerized ROS 1 to ROS 2 Zenoh bridge (`jazzy`, `kilted`) and 1 kHz torque executor |
+| [SawyerSDK](https://github.com/RethoughtRobotics/SawyerSDK) | Matching ROS 2 SDK (`sawyer_ros2_control`, `sawyer_teleop`, `sawyer_bringup`) for Sawyer |
+| [RethoughtAI](https://github.com/RethoughtRobotics/RethoughtAI) | Recording, LeRobot v3 export, offline/live policy training (Multi-Task DiT, SmolVLA), and deployment |
+| [ros2_inpaint](https://github.com/RethoughtRobotics/ros2_inpaint) | Real-time SAM3 + LaMa object/operator removal for ROS 2 camera streams |
+| [libsurvive_ros2](https://github.com/RethoughtRobotics/libsurvive_ros2) | Steam-free Vive tracker/controller driver for ROS 2 |
 
 ---
 
