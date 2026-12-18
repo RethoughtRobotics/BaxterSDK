@@ -48,7 +48,6 @@ class Tuck(object):
     def __init__(self, node, tuck_cmd, arm=None):
         self._node = node
         self._done = False
-        self._arm_filter = arm  # None means both, 'left' or 'right' means only that arm
         self._limbs = (arm,) if arm else ('left', 'right')
         self._arms = {
             'left': baxter_interface.Limb('left', node),
@@ -81,7 +80,7 @@ class Tuck(object):
                 lambda msg, arm_name=limb: self._update_collision(msg, arm_name),
                 10,
             )
-            for limb in self._limbs
+            for limb in ('left', 'right')
         ]
 
         # Strict QoS to push through ros1_bridge at high frequency
@@ -112,7 +111,7 @@ class Tuck(object):
         self._check_arm_state()
 
     def _check_arm_state(self):
-        for limb in self._limbs:
+        for limb in ('left', 'right'):
             joint_names = [limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']]
             angles = [self._arms[limb].joint_angle(joint) for joint in joint_names]
 
@@ -196,8 +195,7 @@ class Tuck(object):
             for limb in self._limbs:
                 self._arms[limb].set_joint_position_speed(0.3)
 
-        should_disable = self._tuck and self._arm_filter is None
-        if should_disable and any(self._arm_state['collide'][limb] for limb in self._limbs):
+        if self._both_tucked_colliding():
             self._rs.disable(self._node)
         return
 
@@ -254,12 +252,15 @@ class Tuck(object):
                 self._done = True
                 return
 
+    def _both_tucked_colliding(self):
+        both_tucked = all(state == 'tuck' for state in self._arm_state['tuck'].values())
+        return self._tuck and both_tucked and any(self._arm_state['collide'].values())
+
     def clean_shutdown(self):
         if not self._done:
             self._node.get_logger().warn('Aborting: Shutting down safely...')
-        colliding = any(self._arm_state['collide'][limb] for limb in self._limbs)
-        should_disable = (self._tuck and self._arm_filter is None) or not self._done
-        if should_disable and colliding:
+        limb_colliding = any(self._arm_state['collide'][limb] for limb in self._limbs)
+        if self._both_tucked_colliding() or (not self._done and limb_colliding):
             sync.stream_until(
                 self._node,
                 test=lambda: not self._rs.state().enabled,
