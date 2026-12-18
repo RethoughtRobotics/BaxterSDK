@@ -11,6 +11,7 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>baxter_core_msgs</exec_depend>
   <exec_depend>baxter_description</exec_depend>
+  <exec_depend>baxter_moveit_config</exec_depend>
   <exec_depend>baxter_external_devices</exec_depend>
   <exec_depend>baxter_interface</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>

@@ -100,7 +100,8 @@ class RawPositionOutput:
         self._measured = None
         self._thread = None
         self._running = False
-        self.offset = None  # (period, setpoint's q) -> (joint offset, its rate), see the class docstring
+        self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
+        self.guard = None  # collision guard (allows(q_from, q_to) -> bool): freezes setpoint if blocked
         self._added = None  # the offset sent with the last setpoint
         self._sent = None  # the last position sent
         limits = generator.limits
@@ -172,7 +173,15 @@ class RawPositionOutput:
             # the inverse dynamics feedforward takes the generator's jerk-limited acceleration: the limiter's is
             # its velocity change over one 5 ms period, so any ripple in the offset reaches Baxter as torque chatter
             setpoint = Setpoint(limited.position, limited.velocity, setpoint.acceleration)
-            if self.offset is not None:
+            prev = self._sent if self._sent is not None else self._measured
+            if self.guard is not None and not self.guard.allows(prev, setpoint.position):
+                hold = np.asarray(prev if prev is not None else self._measured, dtype=float)
+                self.generator.reset(hold)
+                self.limiter.reset(hold)
+                zero = np.zeros_like(hold)
+                setpoint = Setpoint(hold, zero, zero)
+                self._added = None
+            elif self.offset is not None:
                 self._added = setpoint.position - self.generator.state.position
             self._sent = setpoint.position
             # Sent under the lock: once stop() returns, no raw setpoint can follow the caller's

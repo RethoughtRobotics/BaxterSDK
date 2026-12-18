@@ -367,3 +367,21 @@ def test_the_stream_holds_from_the_hold_not_its_last_setpoint():
     clock[0] = 0.01
     stream.tick()
     assert np.array_equal(sent[-1].position, np.zeros(7))
+
+
+def test_raw_output_guard_holds_and_resets_generator_when_blocked():
+    class _WallGuard:
+        def allows(self, q_from, q_to):
+            return q_to[0] <= Q0[0] + 0.02 or (q_from is not None and q_to[0] < q_from[0])
+
+    output, sent, clock = make(stale_after=10.0)
+    output.guard = _WallGuard()
+    output.command(np.array([0.5, 0, 0, 0, 0, 0, 0]), Q0)
+    ticks(output, clock, 50)
+    held = sent[-1].position.copy()
+    assert held[0] <= Q0[0] + 0.02
+    # Generator/limiter reset at wall: velocity/accel zero and backing out works immediately
+    assert np.allclose(sent[-1].velocity, 0.0) and np.allclose(output.velocity, 0.0)
+    output.command(np.array([-0.5, 0, 0, 0, 0, 0, 0]), held)
+    ticks(output, clock, 10)
+    assert sent[-1].position[0] < held[0]

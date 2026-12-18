@@ -1,6 +1,10 @@
-"""Validation policy for cartesian delta command streams."""
+"""Validation policy and Pinocchio collision guards for teleop command streams."""
+
+from pathlib import Path
+import threading
 
 import numpy as np
+import pinocchio as pin
 
 
 class CommandValidator:
@@ -99,3 +103,119 @@ class HeadKeepOut:
         """Whether a step from q_from to q_to may be commanded: it ends outside, or goes no deeper in."""
         after = self.clearance(q_to)
         return after >= 0.0 or q_from is None or after >= self.clearance(q_from)
+
+
+def _resolve_baxter_paths():
+    """Return (description_share_parent, srdf_path) from ament_index or source tree."""
+    from ament_index_python.packages import get_package_share_directory
+
+    try:
+        desc_parent = str(Path(get_package_share_directory('baxter_description')).parent)
+        srdf_path = Path(get_package_share_directory('baxter_moveit_config')) / 'config' / 'baxter.srdf'
+        if srdf_path.exists():
+            return [desc_parent], str(srdf_path)
+    except Exception:
+        pass
+    for parent in Path(__file__).resolve().parents:
+        srdf_candidate = parent / 'src' / 'baxter_moveit_config' / 'config' / 'baxter.srdf'
+        desc_candidate = parent / 'src'
+        if srdf_candidate.exists() and (desc_candidate / 'baxter_description').exists():
+            return [str(desc_candidate)], str(srdf_candidate)
+    raise RuntimeError('Could not locate baxter_description and baxter_moveit_config/config/baxter.srdf')
+
+
+class RobotCollisionGuard:
+    """URDF + SRDF collision guard for raw teleop: blocks head, torso, and arm collisions.
+
+    Reuses Baxter's official URDF collision geometry and MoveIt SRDF disabled pairs via Pinocchio,
+    filtering out opposite-arm gripper-down pairs (below `{arm}_wrist`) so hands can work closely
+    for bimanual grasps while keeping head, screen, torso, and upper/forearm safety active.
+    """
+
+    def __init__(self, arm, margin=0.02, self_collision=True, exempt_grippers=True):
+        from .kinematics import load_baxter_urdf_xml
+        from .settings import joint_names
+
+        if arm not in ('left', 'right'):
+            raise ValueError(f"arm must be 'left' or 'right', got {arm}")
+        self.arm = arm
+        other = 'right' if arm == 'left' else 'left'
+        xml = load_baxter_urdf_xml()
+        pkg_dirs, srdf_path = _resolve_baxter_paths()
+        self._model = pin.buildModelFromXML(xml)
+        self._geom = pin.buildGeomFromUrdfString(self._model, xml, pin.GeometryType.COLLISION, pkg_dirs)
+        self._geom.addAllCollisionPairs()
+        pin.removeCollisionPairs(self._model, self._geom, srdf_path)
+
+        def is_arm(obj_name, side):
+            prefix = 'l_' if side == 'left' else 'r_'
+            return obj_name.startswith(side + '_') or obj_name.startswith(prefix + 'gripper')
+
+        def is_gripper(obj_name):
+            return 'gripper' in obj_name or obj_name.startswith('left_hand') or obj_name.startswith('right_hand')
+
+        kept = []
+        for cp in list(self._geom.collisionPairs):
+            n1 = self._geom.geometryObjects[cp.first].name
+            n2 = self._geom.geometryObjects[cp.second].name
+            if not (is_arm(n1, arm) or is_arm(n2, arm)):
+                continue
+            other_involved = is_arm(n1, other) or is_arm(n2, other)
+            if other_involved and not self_collision:
+                continue
+            if exempt_grippers and other_involved and is_gripper(n1) and is_gripper(n2):
+                continue
+            kept.append(cp)
+
+        self._geom.removeAllCollisionPairs()
+        for cp in kept:
+            self._geom.addCollisionPair(cp)
+        self._data = self._model.createData()
+        self._gdata = self._geom.createData()
+        for req in self._gdata.collisionRequests:
+            req.security_margin = float(margin)
+
+        self._arm_iq = np.array([self._model.joints[self._model.getJointId(n)].idx_q for n in joint_names(arm)])
+        self._other_iq = np.array([self._model.joints[self._model.getJointId(n)].idx_q for n in joint_names(other)])
+        self._q = pin.neutral(self._model)
+        self._other_lock = threading.Lock()
+        try:
+            import baxter_interface
+
+            self._other_q = np.array(baxter_interface.settings.UNTUCK_POSITIONS[other], dtype=float)
+        except Exception:
+            self._other_q = np.zeros(len(self._other_iq), dtype=float)
+
+    def set_other_arm(self, q_other):
+        """Update the opposite arm's 7 joint angles (rad) from live joint states."""
+        arr = np.asarray(q_other, dtype=float)
+        if arr.shape != (len(self._other_iq),):
+            raise ValueError(f'expected {len(self._other_iq)} joint angles, got {arr.shape}')
+        with self._other_lock:
+            self._other_q = arr.copy()
+
+    def _full_q(self, q_arm):
+        q = self._q.copy()
+        q[self._arm_iq] = np.asarray(q_arm, dtype=float)
+        with self._other_lock:
+            q[self._other_iq] = self._other_q
+        return q
+
+    def is_clear(self, q_arm):
+        """Return True when `q_arm` has no active collision within `margin`."""
+        return not pin.computeCollisions(self._model, self._data, self._geom, self._gdata, self._full_q(q_arm), True)
+
+    def min_distance(self, q_arm):
+        """Minimum signed distance (m) across all guarded pairs at `q_arm`."""
+        pin.computeDistances(self._model, self._data, self._geom, self._gdata, self._full_q(q_arm))
+        if not self._gdata.distanceResults:
+            return np.inf
+        return float(min(r.min_distance for r in self._gdata.distanceResults))
+
+    def allows(self, q_from, q_to):
+        """Allow `q_to` when collision-free, or when already inside a margin and strictly moving out."""
+        if self.is_clear(q_to):
+            return True
+        if q_from is None:
+            return False
+        return self.min_distance(q_to) > self.min_distance(q_from)

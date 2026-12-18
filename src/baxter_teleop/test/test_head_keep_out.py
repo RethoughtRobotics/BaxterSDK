@@ -5,7 +5,7 @@ import numpy as np
 from baxter_teleop.kinematics import ArmKinematics
 from baxter_teleop.outputs.replay_stream import ReplayStream
 from baxter_teleop.replay import Trajectory
-from baxter_teleop.safety import HeadKeepOut
+from baxter_teleop.safety import HeadKeepOut, RobotCollisionGuard
 
 HOME = np.array([-0.1124, -1.0097, -1.1317, 1.9033, 0.5854, 1.0585, -0.7055])
 
@@ -40,3 +40,41 @@ def test_the_stream_holds_where_a_plan_would_go_deeper():
         clock[0] = 0.01 * k
         stream.tick()
     assert np.allclose(sent[-1].position, sent[1].position) and not np.any(sent[-1].velocity)
+
+
+def test_robot_collision_guard_allows_untuck_and_blocks_head():
+    from baxter_teleop.tcp_ik import solve
+    from scipy.spatial.transform import Rotation
+
+    kin = ArmKinematics('left')
+    guard = RobotCollisionGuard('left')
+    assert guard.allows(None, HOME)
+
+    near_head, _ = solve(kin, HOME, np.array([0.25, 0.10, 0.68]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    assert not guard.allows(HOME, near_head)
+    assert guard.allows(near_head, HOME)  # retreating is always allowed
+
+
+def test_robot_collision_guard_blocks_arm_collision_and_exempts_grippers():
+    from baxter_teleop.tcp_ik import solve
+    from scipy.spatial.transform import Rotation
+
+    left_kin = ArmKinematics('left')
+    right_kin = ArmKinematics('right')
+    guard = RobotCollisionGuard('left')
+
+    # Bring both wrists/forearms close at center chest height -> arm links collide
+    q_r, _ = solve(right_kin, HOME * np.array([-1, 1, -1, 1, -1, 1, -1]), np.array([0.55, 0.02, 0.35]),
+                   Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    q_l, _ = solve(left_kin, HOME, np.array([0.55, 0.02, 0.35]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    guard.set_other_arm(q_r)
+    assert not guard.allows(HOME, q_l)
+
+    # Opposite grippers pointing inward close to each other while wrists remain apart -> exempt!
+    q_r_tip, _ = solve(
+        right_kin, HOME * np.array([-1, 1, -1, 1, -1, 1, -1]), np.array([0.65, -0.02, 0.25]),
+        Rotation.from_euler('xyz', [-np.pi / 2, 0, 0]),
+    )
+    q_l_tip, _ = solve(left_kin, HOME, np.array([0.65, 0.02, 0.25]), Rotation.from_euler('xyz', [np.pi / 2, 0, 0]))
+    guard.set_other_arm(q_r_tip)
+    assert guard.allows(HOME, q_l_tip)
