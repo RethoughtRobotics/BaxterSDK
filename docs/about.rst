@@ -10,9 +10,8 @@ The project is hosted on GitHub under `RethoughtRobotics <https://github.com/Ret
 ROS 1 Heritage
 --------------
 
-Baxter itself runs ROS 1 onboard. The `Baxter Bridge <https://github.com/RethoughtRobotics/baxter-zenoh>`_
-is the only component that speaks ROS 1, running inside a container and bridging Baxter
-topics to ROS 2 over Zenoh (``rmw_zenoh_cpp``).
+Baxter runs ROS 1 onboard. The `Baxter Bridge <https://github.com/RethoughtRobotics/baxter-zenoh>`_
+runs in a container to bridge Baxter's ROS 1 topics to ROS 2 over Zenoh (``rmw_zenoh_cpp``).
 
 Original Rethink Robotics Documentation Archive
 -----------------------------------------------
