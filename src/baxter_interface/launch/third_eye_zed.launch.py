@@ -20,8 +20,9 @@ def generate_launch_description():
     except PackageNotFoundError as exc:
         raise RuntimeError(
             'zed_wrapper is not installed in this workspace. '
-            'Run: vcs import src < baxter.repos && colcon build --base-paths src --symlink-install '
-            '(or use camera_type:=realsense with ros-${ROS_DISTRO}-realsense2-camera).'
+            'Run: sudo apt install python3-vcstool && vcs import src < baxter.repos && '
+            'colcon build --base-paths src --symlink-install '
+            '(or use camera_type:=realsense / camera:=false).'
         ) from exc
 
     override_config = os.path.join(pkg, 'config', 'third_eye_zed.yaml')

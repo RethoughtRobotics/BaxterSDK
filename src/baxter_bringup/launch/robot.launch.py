@@ -9,12 +9,13 @@ Examples:
 import glob
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, LogInfo, OpaqueFunction
 from launch.launch_description_sources import AnyLaunchDescriptionSource, PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -75,6 +76,15 @@ def _parse_bool(value: str) -> bool:
     if v in ('0', 'false', 'no', 'off'):
         return False
     raise ValueError(f"Expected boolean ('true' or 'false'), got '{value}'")
+
+
+def _process_running(*patterns: str) -> bool:
+    """Return True if any running process command line contains one of `patterns`."""
+    try:
+        out = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return False
+    return any(p in line for line in out.splitlines() for p in patterns)
 
 
 def _venv_site_packages() -> str | None:
@@ -171,38 +181,61 @@ def build_actions(
     iface_share = get_package_share_directory('baxter_interface')
 
     if use_wrist_cameras:
-        actions.append(
-            IncludeLaunchDescription(
-                AnyLaunchDescriptionSource(os.path.join(iface_share, 'launch', 'cameras.launch.xml'))
-            )
-        )
-
-    if use_camera:
-        if camera_type == 'zed':
+        if wrist_arg == 'auto' and _process_running('baxter_interface/lib/baxter_interface/cameras'):
+            actions.append(LogInfo(msg='Wrist camera node already running; skipping duplicate launch.'))
+        else:
             actions.append(
                 IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(os.path.join(iface_share, 'launch', 'third_eye_zed.launch.py'))
+                    AnyLaunchDescriptionSource(os.path.join(iface_share, 'launch', 'cameras.launch.xml'))
                 )
             )
+
+    if use_camera:
+        if camera_arg == 'auto' and _process_running('third_eye_zed', 'zed_container', 'realsense2_camera'):
+            actions.append(LogInfo(msg='Third-eye camera node already running; skipping duplicate launch.'))
+        elif camera_type == 'zed':
+            try:
+                get_package_share_directory('zed_wrapper')
+            except PackageNotFoundError as exc:
+                msg = (
+                    'zed_wrapper is not installed in this workspace. '
+                    'Install with: sudo apt install python3-vcstool && vcs import src < baxter.repos && '
+                    'colcon build --base-paths src --symlink-install '
+                    '(or pass camera_type:=realsense / camera:=false).'
+                )
+                if camera_arg != 'auto':
+                    raise RuntimeError(msg) from exc
+                actions.append(LogInfo(msg=f'{msg} Continuing without third-eye camera.'))
+            else:
+                actions.append(
+                    IncludeLaunchDescription(
+                        PythonLaunchDescriptionSource(os.path.join(iface_share, 'launch', 'third_eye_zed.launch.py'))
+                    )
+                )
         else:
             try:
                 rs_share = get_package_share_directory('realsense2_camera')
-            except Exception as exc:
-                raise RuntimeError(
+            except PackageNotFoundError as exc:
+                msg = (
                     'realsense2_camera is not installed. '
-                    'Run: sudo apt install ros-${ROS_DISTRO}-realsense2-camera (or use camera_type:=zed).'
-                ) from exc
-            third_eye_yaml = os.path.join(iface_share, 'config', 'third_eye.yaml')
-            actions.append(
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(os.path.join(rs_share, 'launch', 'rs_launch.py')),
-                    launch_arguments={
-                        'camera_namespace': 'cameras',
-                        'camera_name': 'third_eye',
-                        'config_file': third_eye_yaml,
-                    }.items(),
+                    'Run: sudo apt install ros-${ROS_DISTRO}-realsense2-camera '
+                    '(or pass camera_type:=zed / camera:=false).'
                 )
-            )
+                if camera_arg != 'auto':
+                    raise RuntimeError(msg) from exc
+                actions.append(LogInfo(msg=f'{msg} Continuing without third-eye camera.'))
+            else:
+                third_eye_yaml = os.path.join(iface_share, 'config', 'third_eye.yaml')
+                actions.append(
+                    IncludeLaunchDescription(
+                        PythonLaunchDescriptionSource(os.path.join(rs_share, 'launch', 'rs_launch.py')),
+                        launch_arguments={
+                            'camera_namespace': 'cameras',
+                            'camera_name': 'third_eye',
+                            'config_file': third_eye_yaml,
+                        }.items(),
+                    )
+                )
 
     env = _teleop_env()
     for arm in arms:

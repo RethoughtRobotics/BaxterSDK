@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from launch.actions import ExecuteProcess, IncludeLaunchDescription
+from launch.actions import ExecuteProcess, IncludeLaunchDescription, LogInfo
 from launch_ros.actions import Node
 
 LAUNCH_PATH = Path(__file__).resolve().parents[1] / 'launch' / 'robot.launch.py'
@@ -99,3 +99,32 @@ def test_defaults_yaml_loads_and_cli_overrides_custom_yaml(tmp_path: Path) -> No
 def test_invalid_arguments_raise_value_error(overrides: dict[str, str]) -> None:
     with pytest.raises(ValueError):
         robot_launch.build_actions(_defaults(**overrides))
+
+
+def test_auto_cameras_skip_duplicates_when_already_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(robot_launch, '_process_running', lambda *_: True)
+    actions = robot_launch.build_actions(
+        _defaults(vr='false', arm='left', sim='false', camera='auto', wrist_cameras='auto')
+    )
+    assert not any(isinstance(a, IncludeLaunchDescription) for a in actions)
+    logs = [a for a in actions if isinstance(a, LogInfo)]
+    assert len(logs) == 2
+
+
+def test_auto_camera_continues_when_zed_wrapper_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(robot_launch, '_process_running', lambda *_: False)
+    orig = robot_launch.get_package_share_directory
+
+    def fake_share(pkg: str) -> str:
+        if pkg == 'zed_wrapper':
+            raise robot_launch.PackageNotFoundError(pkg)
+        return orig(pkg)
+
+    monkeypatch.setattr(robot_launch, 'get_package_share_directory', fake_share)
+    actions = robot_launch.build_actions(
+        _defaults(vr='false', arm='left', sim='false', camera='auto', wrist_cameras='false')
+    )
+    assert len([a for a in actions if isinstance(a, Node)]) == 1
+    assert any(isinstance(a, LogInfo) for a in actions)
+    with pytest.raises(RuntimeError):
+        robot_launch.build_actions(_defaults(vr='false', arm='left', sim='false', camera='true', wrist_cameras='false'))
