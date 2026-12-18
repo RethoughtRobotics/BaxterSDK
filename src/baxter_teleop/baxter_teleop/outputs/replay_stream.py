@@ -11,10 +11,6 @@ teleop's hold and cuff handling stop it as they stop the raw output. play() swap
 
 RAW_POSITION_MODE goes around Baxter's own command smoothing; the speed limit is the arm's SpeedGate
 (baxter_interface.speed_gate), which `send` passes, not this stream's.
-
-`offset`, if set, is called each period with the period and the plan's joints and returns a joint offset
-and its rate, added to the setpoint (inputs/steer.py): the path that moves at 200 Hz while plans arrive at 25 Hz. It stays
-inside the joint limits.
 """
 
 import threading
@@ -23,7 +19,6 @@ import time
 import numpy as np
 
 from ..replay import Trajectory
-from ..settings import LIMITS
 from .setpoint import Setpoint
 
 RATE = 200.0  # Hz, as replay.RATE
@@ -37,7 +32,6 @@ class ReplayStream:
         self._lock = threading.Lock()
         self._trajectory, self._t0 = None, 0.0
         self._last = None  # the last Setpoint sent
-        self.offset = None  # (period, plan's q) -> (joint offset, its rate), see the module docstring
         self.guard = None  # safety.HeadKeepOut or None: a setpoint it refuses holds the last one
         self._thread, self._running = None, False
 
@@ -72,15 +66,11 @@ class ReplayStream:
         with self._lock:
             self._trajectory, self._t0 = Trajectory(np.array([0.0, 1.0]), np.vstack([q, q])), self.clock()
             self._last = Setpoint(q, np.zeros_like(q), np.zeros_like(q))
-            if self.offset is not None:
-                self.offset.reset()
 
     def stop(self):
         """Send nothing more; the caller holds the arm (Limb.exit_control_mode)."""
         with self._lock:
             self._trajectory, self._last = None, None
-            if self.offset is not None:
-                self.offset.reset()
 
     def tick(self):
         """One period: sample the trajectory now and send it, as replay's pose mode does."""
@@ -89,9 +79,6 @@ class ReplayStream:
                 return None
             q, qd, qdd = self._trajectory(self.clock() - self._t0)
             q, qd, qdd = np.asarray(q), np.asarray(qd), np.asarray(qdd)
-            if self.offset is not None:
-                added, rate = self.offset(self.period, q)
-                q, qd = np.clip(q + added, LIMITS.position_low, LIMITS.position_high), qd + rate
             if self.guard is not None and self._last is not None and not self.guard.allows(self._last.position, q):
                 q, qd, qdd = self._last.position, np.zeros_like(qd), np.zeros_like(qdd)
             self._last = Setpoint(q, qd, qdd)

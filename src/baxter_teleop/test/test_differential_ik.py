@@ -1,9 +1,9 @@
-"""BoundedLeastSquaresIK: equals DLS when unconstrained, never exceeds its bounds, slides at a limit."""
+"""BoundedLeastSquaresIK: matches pinv when unconstrained, respects bounds, slides at a limit."""
 
 import numpy as np
 import pytest
 
-from baxter_teleop.differential_ik import BoundedLeastSquaresIK, DampedLeastSquaresIK
+from baxter_teleop.differential_ik import BoundedLeastSquaresIK
 
 VEL = np.array([1.2, 1.2, 1.2, 1.2, 3.2, 3.2, 3.2])
 ACC = np.array([4.0, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0])
@@ -24,9 +24,9 @@ def solve(solver, J, v, q=Q0):
 
 
 @pytest.mark.parametrize('seed', range(10))
-def test_unconstrained_solution_equals_dls(seed):
+def test_unconstrained_solution_matches_min_norm_pinv(seed):
     J, v = jacobian(seed), np.random.default_rng(seed).normal(size=6) * 0.05
-    np.testing.assert_allclose(solve(BoundedLeastSquaresIK(), J, v), solve(DampedLeastSquaresIK(), J, v), atol=1e-3)
+    np.testing.assert_allclose(solve(BoundedLeastSquaresIK(), J, v), np.linalg.pinv(J) @ v, atol=1e-3)
 
 
 @pytest.mark.parametrize('seed', range(20))
@@ -44,18 +44,15 @@ def test_at_a_joint_limit_the_hand_slides_instead_of_stopping():
     J = jacobian(3)
     q = Q0.copy()
     q[3] = LOW[3]  # e1 at its lower limit
-    # a hand motion that the DLS solution would make with e1 moving further down
     v = J @ np.where(np.arange(7) == 3, -0.5, 0.1)
-    wall, bounded = solve(DampedLeastSquaresIK(), J, v, q), solve(BoundedLeastSquaresIK(), J, v, q)
-    assert np.allclose(wall, 0, atol=1e-6)  # the wall stops every joint
+    bounded = solve(BoundedLeastSquaresIK(), J, v, q)
     assert bounded[3] >= -1e-9  # e1 does not go past its limit
-    err_wall, err_bounded = np.linalg.norm(J @ wall - v), np.linalg.norm(J @ bounded - v)
-    assert err_bounded < 0.5 * err_wall  # the other joints achieve most of the hand motion
+    assert np.linalg.norm(J @ bounded - v) < 0.5 * np.linalg.norm(v)
 
 
 def test_posture_pull_stays_in_the_null_space():
     J, v = jacobian(5), np.zeros(6)
     posture = Q0 + 0.3
     qdot = BoundedLeastSquaresIK(posture=posture, posture_gain=1.0).joint_velocity(Q0, J, v, VEL, (LOW, HIGH), ACC)
-    assert np.linalg.norm(qdot) > 1e-3  # it moves toward the posture...
-    np.testing.assert_allclose(J @ qdot, 0, atol=1e-3)  # ...without moving the hand
+    assert np.linalg.norm(qdot) > 1e-3
+    np.testing.assert_allclose(J @ qdot, 0, atol=1e-3)

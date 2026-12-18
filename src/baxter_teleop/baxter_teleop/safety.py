@@ -106,22 +106,22 @@ class HeadKeepOut:
 
 
 def _resolve_baxter_paths():
-    """Return (description_share_parent, srdf_path) from ament_index or source tree."""
+    """Return (description_share_parent, srdf_path) from resolve_baxter_urdf / ament_index / source tree."""
     from ament_index_python.packages import get_package_share_directory
 
+    from .kinematics import resolve_baxter_urdf
+
+    desc_parent = str(Path(resolve_baxter_urdf()).resolve().parents[2])
     try:
-        desc_parent = str(Path(get_package_share_directory('baxter_description')).parent)
         srdf_path = Path(get_package_share_directory('baxter_moveit_config')) / 'config' / 'baxter.srdf'
         if srdf_path.exists():
             return [desc_parent], str(srdf_path)
     except Exception:
         pass
-    for parent in Path(__file__).resolve().parents:
-        srdf_candidate = parent / 'src' / 'baxter_moveit_config' / 'config' / 'baxter.srdf'
-        desc_candidate = parent / 'src'
-        if srdf_candidate.exists() and (desc_candidate / 'baxter_description').exists():
-            return [str(desc_candidate)], str(srdf_candidate)
-    raise RuntimeError('Could not locate baxter_description and baxter_moveit_config/config/baxter.srdf')
+    srdf_fallback = Path(desc_parent) / 'baxter_moveit_config' / 'config' / 'baxter.srdf'
+    if srdf_fallback.exists():
+        return [desc_parent], str(srdf_fallback)
+    raise RuntimeError('Could not locate baxter_moveit_config/config/baxter.srdf')
 
 
 class RobotCollisionGuard:
