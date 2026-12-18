@@ -314,30 +314,3 @@ class RobotCollisionGuard:
                     clipped = True
 
         return out.astype(qdot.dtype), (pair_name if clipped else None)
-
-    WALL_TORQUE_LIMIT = np.array([15.0, 15.0, 12.0, 12.0, 5.0, 5.0, 3.0])
-
-    def repulsive_torque(self, q, qd, stiffness=180.0, damping=8.0, limit=WALL_TORQUE_LIMIT):
-        """Return `(tau, pair_label)` for a passive haptic collision wall in joint space."""
-        q = np.asarray(q, dtype=float)
-        qd = np.asarray(qd, dtype=float)
-        if self.is_clear(q):
-            return np.zeros(len(self._arm_iq), dtype=float), None
-        qf = self._full_q(q)
-        active = self._active_pairs(qf)
-        if not active:
-            return np.zeros(len(self._arm_iq), dtype=float), None
-
-        cp = self._geom.collisionPairs[active[0][1]]
-        pair_name = f'{self._geom.geometryObjects[cp.first].name} and {self._geom.geometryObjects[cp.second].name}'
-        tau = np.zeros(len(self._arm_iq), dtype=float)
-        for _, idx in active[:4]:
-            d0, n = self._pair_gradient(qf, idx)
-            if n is None or d0 >= self._margin:
-                continue
-            pen = self._margin - d0
-            v_in = max(0.0, -float(np.dot(n, qd)))
-            tau += (stiffness * pen + damping * v_in) * n
-        if not np.any(tau):
-            return tau, None
-        return np.clip(tau, -limit, limit), pair_name
