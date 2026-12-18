@@ -76,6 +76,8 @@ class Gripper(object):
 
         self._state = None
         self._prop = EndEffectorProperties(id=-1)  # initialize w/unused value
+        self._state_ready = sync.ReadyFlag()
+        self._prop_ready = sync.ReadyFlag()
         self.on_type_changed = sync.Signal()
         self.on_gripping_changed = sync.Signal()
         self.on_moving_changed = sync.Signal()
@@ -123,17 +125,17 @@ class Gripper(object):
         )
 
         # Wait for the gripper state message to be populated
-        sync.wait_for(
+        sync.wait_ready(
             self._node,
-            lambda: self._state is not None,
+            self._state_ready,
             timeout=5.0,
             timeout_msg=f'Failed to get state from {ns}state',
         )
 
         # Wait for the gripper type to be populated
-        sync.wait_for(
+        sync.wait_ready(
             self._node,
-            lambda: self.type() is not None,
+            self._prop_ready,
             timeout=5.0,
             timeout_msg=f'Failed to get properties from {ns}properties',
         )
@@ -147,6 +149,7 @@ class Gripper(object):
     def _on_gripper_state(self, state):
         old_state = self._state
         self._state = deepcopy(state)
+        self._state_ready.trigger()
         if old_state is not None and old_state.gripping != state.gripping:
             self.on_gripping_changed(state.gripping)
         if old_state is not None and old_state.moving != state.moving:
@@ -155,6 +158,8 @@ class Gripper(object):
     def _on_gripper_prop(self, properties):
         old_prop = self._prop
         self._prop = deepcopy(properties)
+        if self.type() is not None:
+            self._prop_ready.trigger()
         if old_prop.ui_type != self._prop.ui_type and old_prop.id != -1:
             self.on_type_changed(
                 {
@@ -293,7 +298,7 @@ class Gripper(object):
         self._cmd_pub.publish(ee_cmd)
         if block:
             finish_time = self._node.get_clock().now().nanoseconds / 1e9 + timeout
-            cmd_seq = sync.wait_for(
+            cmd_seq = sync.stream_until(
                 self._node,
                 test=seq_test,
                 timeout=timeout,
@@ -307,7 +312,7 @@ class Gripper(object):
                 )
                 self._node.get_logger().debug(seq_msg)
             time_remain = max(0.5, finish_time - self._node.get_clock().now().nanoseconds / 1e9)
-            return sync.wait_for(
+            return sync.stream_until(
                 self._node,
                 test=test,
                 timeout=time_remain,
@@ -425,7 +430,7 @@ class Gripper(object):
                 and self._prop.product == default_product
             )
 
-        return sync.wait_for(
+        return sync.stream_until(
             self._node,
             test=test,
             timeout=timeout,
@@ -459,7 +464,7 @@ class Gripper(object):
                 and self._state.position == 0.0
             )
 
-        return sync.wait_for(
+        return sync.stream_until(
             self._node,
             test=test,
             timeout=timeout,

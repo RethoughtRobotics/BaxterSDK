@@ -97,7 +97,7 @@ class RobustController(object):
         # their current operation.
         start = self._node.get_clock().now()
 
-        while rclpy.ok():
+        def step() -> None:
             if (
                 self._state == self.STATE_RUNNING
                 and (self._node.get_clock().now() - start).nanoseconds / 1e9 > self._timeout
@@ -105,17 +105,19 @@ class RobustController(object):
                 self._state = self.STATE_STOPPING
                 self._command_pub.publish(self._disable_msg)
                 self._return = errno.ETIMEDOUT
-
             elif self._state in (self.STATE_STARTING, self.STATE_RUNNING):
                 self._command_pub.publish(self._enable_msg)
-
             elif self._state == self.STATE_STOPPING:
                 self._command_pub.publish(self._disable_msg)
 
-            elif self._state == self.STATE_IDLE:
-                break
-
-            sync.sleep_ros(self._node, 0.5)
+        sync.stream_until(
+            self._node,
+            test=lambda: self._state == self.STATE_IDLE,
+            timeout=-1.0,
+            rate=2.0,
+            raise_on_error=False,
+            body=step,
+        )
 
     def _on_shutdown(self):
         if self._state != self.STATE_IDLE:

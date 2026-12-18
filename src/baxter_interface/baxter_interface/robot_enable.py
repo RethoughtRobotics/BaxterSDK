@@ -47,6 +47,7 @@ class RobotEnable(object):
     def __init__(self, node: Node):
         """Initialize RobotEnable wrapper."""
         self._state: AssemblyState | None = None
+        self._ready = sync.ReadyFlag()
         state_topic = 'robot/state'
         self._pub_enable = node.create_publisher(Bool, 'robot/set_super_enable', 10)
         self._pub_reset = node.create_publisher(Empty, 'robot/set_super_reset', 10)
@@ -55,18 +56,19 @@ class RobotEnable(object):
             AssemblyState, state_topic, self._state_callback, 10
         )
 
-        sync.wait_for(
+        sync.wait_ready(
             node,
-            lambda: self._state is not None,
+            self._ready,
             timeout=2.0,
             timeout_msg=(f'Failed to get robot state on {state_topic}'),
         )
 
     def _state_callback(self, msg):
         self._state = msg
+        self._ready.trigger()
 
     def _toggle_enabled(self, node: Node, status):
-        sync.wait_for(
+        sync.stream_until(
             node,
             test=lambda: self._state is not None and self._state.enabled == status,
             timeout=2.0 if status else 5.0,
@@ -129,7 +131,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
 
         node.get_logger().info('Resetting robot...')
         try:
-            sync.wait_for(
+            sync.stream_until(
                 node,
                 test=is_reset,
                 timeout=3.0,
@@ -149,7 +151,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
 
         Robot must be reset to clear the stopped state.
         """
-        sync.wait_for(
+        sync.stream_until(
             node,
             test=lambda: self._state is not None and self._state.stopped,
             timeout=3.0,

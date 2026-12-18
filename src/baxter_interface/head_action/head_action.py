@@ -46,7 +46,7 @@ class HeadActionServer(object):
     def __init__(self, node: Node):
         self._node = node
         self._param_lock = threading.Lock()
-        self._goal_lock = threading.Lock()
+        self._goal_seq = 0
         self._dyn = self._load_params(node)
         self._ns = 'robot/head/head_action'
         self._action_name = self._node.get_name()
@@ -120,49 +120,49 @@ class HeadActionServer(object):
     def _check_state(self, position):
         return fabs(self._head.pan() - position) < self._prm['dead_zone']
 
-    def _on_head_action(self, goal_handle):
-        with self._goal_lock:
-            result = SingleJointPosition.Result()
-            goal = goal_handle.request
-            position = goal.position
-            velocity = goal.max_velocity
-            if velocity < HeadPanCommand.MIN_SPEED_RATIO:
-                velocity = HeadPanCommand.MAX_SPEED_RATIO
+    async def _on_head_action(self, goal_handle):
+        self._goal_seq += 1
+        seq = self._goal_seq
+        result = SingleJointPosition.Result()
+        goal = goal_handle.request
+        position = goal.position
+        velocity = goal.max_velocity
+        if velocity < HeadPanCommand.MIN_SPEED_RATIO:
+            velocity = HeadPanCommand.MAX_SPEED_RATIO
 
-            self._get_head_parameters()
-            self._update_feedback(goal_handle)
+        self._get_head_parameters()
+        self._update_feedback(goal_handle)
 
-            _period = 1.0 / 20.0
-            start_time = self._node.get_clock().now().nanoseconds * 1e-9
+        period = 1.0 / 20.0
+        start_time = self._node.get_clock().now().nanoseconds * 1e-9
 
-            def now_from_start(start):
-                return self._node.get_clock().now().nanoseconds * 1e-9 - start
-
-            while (
-                now_from_start(start_time) < self._timeout or self._timeout < 0.0
-            ) and rclpy.ok():
-                _iter_start = self._node.get_clock().now().nanoseconds * 1e-9
-                if goal_handle.is_cancel_requested:
-                    self._node.get_logger().info(
-                        '%s: Head Action Preempted' % (self._action_name,)
-                    )
-                    goal_handle.canceled()
-                    return result
-                self._update_feedback(goal_handle)
-                if self._check_state(position):
-                    goal_handle.succeed()
-                    return result
-                self._command_head(position, velocity)
-                _remaining = _period - (
-                    self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start
+        def step() -> bool:
+            if seq != self._goal_seq or not rclpy.ok():
+                if goal_handle.is_active:
+                    goal_handle.abort()
+                return False
+            if goal_handle.is_cancel_requested:
+                self._node.get_logger().info(
+                    '%s: Head Action Preempted' % (self._action_name,)
                 )
-                if _remaining > 0.0:
-                    sync.sleep_ros(self._node, _remaining, self._cb_group)
-
-            if rclpy.ok():
+                goal_handle.canceled()
+                return False
+            self._update_feedback(goal_handle)
+            if self._check_state(position):
+                goal_handle.succeed()
+                return False
+            elapsed = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
+            if self._timeout >= 0.0 and elapsed >= self._timeout:
                 self._node.get_logger().error(
                     '%s: Head Command Not Achieved in Allotted Time' % (self._action_name,)
                 )
+                goal_handle.abort()
+                return False
+            self._command_head(position, velocity)
+            return True
+
+        await sync.run_timer(self._node, period, step, self._cb_group)
+        if goal_handle.is_active and rclpy.ok():
             self._update_feedback(goal_handle)
             goal_handle.abort()
-            return result
+        return result

@@ -59,6 +59,7 @@ class AnalogIO(object):
         self._is_output = False
 
         self._state: dict[str, int] = {}
+        self._ready = sync.ReadyFlag()
 
         type_ns = '/robot/' + self._component_type
         topic_base = type_ns + '/' + self._id
@@ -73,9 +74,9 @@ class AnalogIO(object):
             AnalogIOState, topic_base + '/state', self._on_io_state, qos
         )
 
-        sync.wait_for(
+        sync.wait_ready(
             node,
-            lambda: len(self._state.keys()) != 0,
+            self._ready,
             timeout=2.0,
             timeout_msg=f'Failed to get current analog_io state from {topic_base}',
         )
@@ -90,6 +91,7 @@ class AnalogIO(object):
         """Update the internally stored state of the Analog Input/Output."""
         self._is_output = not msg.is_input_only
         self._state['value'] = msg.value
+        self._ready.trigger()
 
     def state(self):
         """Return the latest value of the Analog Input/Output."""
@@ -120,7 +122,7 @@ class AnalogIO(object):
         self._pub_output.publish(cmd)
 
         if not timeout == 0:
-            sync.wait_for(
+            sync.stream_until(
                 self._node,
                 test=lambda: self.state() == value,
                 timeout=timeout,

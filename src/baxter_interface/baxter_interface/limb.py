@@ -60,6 +60,8 @@ class Limb(object):
         self.name = limb
         self._state_lock = threading.Lock()
         self._cmd_lock = threading.Lock()
+        self._joints_ready = sync.ReadyFlag()
+        self._endpoint_ready = sync.ReadyFlag()
         self._joint_angle: dict[str, float] = {}
         self._joint_velocity: dict[str, float] = {}
         self._joint_effort: dict[str, float] = {}
@@ -154,15 +156,15 @@ class Limb(object):
             self.name.capitalize(),
             joint_state_topic,
         )
-        sync.wait_for(
-            node, lambda: len(self.joint_angles()) > 0, timeout_msg=err_msg
+        sync.wait_ready(
+            node, self._joints_ready, timeout=1.0, timeout_msg=err_msg
         )
         err_msg = ('%s limb init failed to get current endpoint_state from %s') % (
             self.name.capitalize(),
             ns + 'endpoint_state',
         )
-        sync.wait_for(
-            node, lambda: len(self.endpoint_pose()) > 0, timeout_msg=err_msg
+        sync.wait_ready(
+            node, self._endpoint_ready, timeout=1.0, timeout_msg=err_msg
         )
 
     def _on_joint_states(self, msg):
@@ -172,6 +174,9 @@ class Limb(object):
                     self._joint_angle[name] = msg.position[idx]
                     self._joint_velocity[name] = msg.velocity[idx]
                     self._joint_effort[name] = msg.effort[idx]
+            ready = len(self._joint_angle) > 0
+        if ready:
+            self._joints_ready.trigger()
 
     def _on_endpoint_states(self, msg):
         # Comments in this private method are for documentation purposes.
@@ -219,6 +224,7 @@ class Limb(object):
             self._cartesian_pose = pose
             self._cartesian_velocity = velocity
             self._cartesian_effort = effort
+        self._endpoint_ready.trigger()
 
     def joint_names(self):
         """
@@ -499,7 +505,7 @@ class Limb(object):
 
         diffs = [genf(j, a) for j, a in positions.items() if j in cmd]
         self.set_joint_positions(filtered_cmd())
-        return sync.wait_for(
+        return sync.stream_until(
             self._node,
             test=lambda: (
                 callable(test) and test() or (all(diff() < threshold for diff in diffs))

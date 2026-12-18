@@ -52,6 +52,7 @@ class Head(object):
         """Initialize the head interface."""
         self._state: dict[str, Any] = {}
         self._state_lock = threading.Lock()
+        self._ready = sync.ReadyFlag()
         self._node = node
 
         qos = QoSProfile(
@@ -73,9 +74,9 @@ class Head(object):
             HeadState, state_topic, self._on_head_state, qos
         )
 
-        sync.wait_for(
+        sync.wait_ready(
             self._node,
-            lambda: len(self._state) != 0,
+            self._ready,
             timeout=5.0,
             timeout_msg=(f'Failed to get current head state from {state_topic}'),
         )
@@ -85,6 +86,7 @@ class Head(object):
             self._state['pan'] = msg.pan
             self._state['panning'] = msg.is_turning
             self._state['nodding'] = msg.is_nodding
+        self._ready.trigger()
 
     def pan(self):
         """
@@ -148,7 +150,7 @@ class Head(object):
         self._pub_pan.publish(msg)
 
         if not timeout == 0:
-            sync.wait_for(
+            sync.stream_until(
                 self._node,
                 lambda: abs(self.pan() - angle) <= settings.HEAD_PAN_ANGLE_TOLERANCE,
                 timeout=timeout,
@@ -169,7 +171,7 @@ class Head(object):
 
         if not timeout == 0:
             # Wait for nod to initiate
-            sync.wait_for(
+            sync.stream_until(
                 self._node,
                 test=self.nodding,
                 timeout=timeout,
@@ -179,7 +181,7 @@ class Head(object):
             )
 
             # Wait for nod to complete
-            sync.wait_for(
+            sync.stream_until(
                 self._node,
                 test=lambda: not self.nodding(),
                 timeout=timeout,

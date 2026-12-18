@@ -10,7 +10,7 @@ from rclpy.executors import SingleThreadedExecutor
 
 
 class TestSync(unittest.TestCase):
-    """Exercise Signal, wait_for, and sleep_ros with and without an executor."""
+    """Exercise Signal, ReadyFlag, wait_ready, stream_until, and async run_timer."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -35,8 +35,35 @@ class TestSync(unittest.TestCase):
         sig(8)
         self.assertEqual(calls, [7])
 
-    def test_wait_for_without_executor_invokes_body_and_resolves(self) -> None:
-        node = rclpy.create_node('test_sync_no_exec')
+    def test_wait_ready_without_and_with_executor(self) -> None:
+        node = rclpy.create_node('test_sync_ready_no_exec')
+        try:
+            flag = sync.ReadyFlag()
+            timer = node.create_timer(0.02, flag.trigger)
+            ok = sync.wait_ready(node, flag, timeout=1.0)
+            node.destroy_timer(timer)
+            self.assertTrue(ok)
+        finally:
+            node.destroy_node()
+
+        node = rclpy.create_node('test_sync_ready_with_exec')
+        executor = SingleThreadedExecutor()
+        executor.add_node(node)
+        spin_thread = threading.Thread(target=executor.spin, daemon=True)
+        spin_thread.start()
+        try:
+            flag = sync.ReadyFlag()
+            timer = node.create_timer(0.02, flag.trigger)
+            ok = sync.wait_ready(node, flag, timeout=1.0)
+            node.destroy_timer(timer)
+            self.assertTrue(ok)
+        finally:
+            executor.shutdown()
+            spin_thread.join(timeout=1.0)
+            node.destroy_node()
+
+    def test_stream_until_without_and_with_executor(self) -> None:
+        node = rclpy.create_node('test_sync_stream_no_exec')
         try:
             count = 0
 
@@ -44,7 +71,7 @@ class TestSync(unittest.TestCase):
                 nonlocal count
                 count += 1
 
-            ok = sync.wait_for(
+            ok = sync.stream_until(
                 node,
                 lambda: count >= 3,
                 timeout=1.0,
@@ -53,49 +80,34 @@ class TestSync(unittest.TestCase):
             )
             self.assertTrue(ok)
             self.assertGreaterEqual(count, 3)
+
+            with self.assertRaises(OSError) as ctx:
+                sync.stream_until(node, lambda: False, timeout=0.05, rate=100.0)
+            self.assertEqual(ctx.exception.errno, errno.ETIMEDOUT)
         finally:
             node.destroy_node()
 
-    def test_wait_for_with_executor_uses_event_wait(self) -> None:
-        node = rclpy.create_node('test_sync_with_exec')
+    def test_run_timer_drives_async_action_coroutine(self) -> None:
+        node = rclpy.create_node('test_sync_run_timer')
         executor = SingleThreadedExecutor()
         executor.add_node(node)
-        spin_thread = threading.Thread(target=executor.spin, daemon=True)
-        spin_thread.start()
+        ticks = 0
+
+        async def drive() -> None:
+            def step() -> bool:
+                nonlocal ticks
+                ticks += 1
+                return ticks < 3
+
+            await sync.run_timer(node, 0.01, step)
+
         try:
-            flag = threading.Event()
-            timer = node.create_timer(0.05, flag.set)
-            ok = sync.wait_for(node, flag.is_set, timeout=1.0, rate=100.0)
-            node.destroy_timer(timer)
-            self.assertTrue(ok)
+            task = executor.create_task(drive)
+            executor.spin_until_future_complete(task, timeout_sec=1.0)
+            self.assertTrue(task.done())
+            self.assertEqual(ticks, 3)
         finally:
             executor.shutdown()
-            spin_thread.join(timeout=1.0)
-            node.destroy_node()
-
-    def test_wait_for_timeout_raises_or_returns_false(self) -> None:
-        node = rclpy.create_node('test_sync_timeout')
-        try:
-            with self.assertRaises(OSError) as ctx:
-                sync.wait_for(
-                    node,
-                    lambda: False,
-                    timeout=0.05,
-                    rate=100.0,
-                    timeout_msg='timed out intentionally',
-                )
-            self.assertEqual(ctx.exception.errno, errno.ETIMEDOUT)
-
-            ok = sync.wait_for(
-                node,
-                lambda: False,
-                timeout=0.05,
-                rate=100.0,
-                raise_on_error=False,
-                timeout_msg='nonfatal timeout',
-            )
-            self.assertFalse(ok)
-        finally:
             node.destroy_node()
 
 

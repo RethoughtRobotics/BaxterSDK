@@ -39,10 +39,10 @@ def _make_node():
 class TestAnalogIO(unittest.TestCase):
 
     def _make_io(self, node, trigger, value=0, is_input_only=True):
-        """Construct AnalogIO, firing the state callback inside wait_for."""
-        with patch('baxter_interface.sync.wait_for') as mock_wait:
+        """Construct AnalogIO, firing the state callback inside wait_ready."""
+        with patch('baxter_interface.sync.wait_ready') as mock_wait:
 
-            def deliver_state(n, test, **kwargs):
+            def deliver_state(n, ready, **kwargs):
                 trigger(_make_state_msg(value, is_input_only))
                 return True
 
@@ -64,7 +64,7 @@ class TestAnalogIO(unittest.TestCase):
 
     def test_timeout_raises(self):
         node, _ = _make_node()
-        with patch('baxter_interface.sync.wait_for') as mock_wait:
+        with patch('baxter_interface.sync.wait_ready') as mock_wait:
             mock_wait.side_effect = OSError(errno.ETIMEDOUT, 'timeout')
             with self.assertRaises(OSError) as ctx:
                 AnalogIO(node, COMPONENT_ID)
@@ -80,7 +80,7 @@ class TestAnalogIO(unittest.TestCase):
         node, trigger = _make_node()
         io = self._make_io(node, trigger, value=0, is_input_only=False)
 
-        with patch('baxter_interface.sync.wait_for') as mock_wait:
+        with patch('baxter_interface.sync.stream_until') as mock_wait:
 
             def deliver_feedback(n, test, **kwargs):
                 trigger(_make_state_msg(42, False))
