@@ -285,8 +285,14 @@ class CamerasNode(LifecycleNode):
         with self._lock:
             if not self._active:
                 return
+            raw_pub = self._pubs.get(cam)
+            jpg_pub = self._jpeg_pubs.get(cam)
             corr = self._corrections.get(cam)
             jpeg_quality = self._jpeg_quality
+        want_raw = raw_pub is not None and raw_pub.get_subscription_count() > 0
+        want_jpg = jpg_pub is not None and jpg_pub.get_subscription_count() > 0
+        if not want_raw and not want_jpg:
+            return
         bgr = decode_image(msg)
         if corr is not None:
             result = apply_corrections(
@@ -295,23 +301,25 @@ class CamerasNode(LifecycleNode):
         else:
             result = bgr
 
-        h, w = result.shape[:2]
-        out = Image()
-        out.header = msg.header
-        out.height = h
-        out.width = w
-        out.encoding = 'bgr8'
-        out.step = w * 3
-        out.data = result.tobytes()
-        self._pubs[cam].publish(out)
+        if want_raw and raw_pub is not None:
+            h, w = result.shape[:2]
+            out = Image()
+            out.header = msg.header
+            out.height = h
+            out.width = w
+            out.encoding = 'bgr8'
+            out.step = w * 3
+            out.data = result.tobytes()
+            raw_pub.publish(out)
 
-        ok, jpeg = cv2.imencode('.jpg', result, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
-        if ok:
-            self._jpeg_pubs[cam].publish(
-                CompressedImage(
-                    header=msg.header, format='bgr8; jpeg compressed bgr8', data=jpeg.tobytes()
+        if want_jpg and jpg_pub is not None:
+            ok, jpeg = cv2.imencode('.jpg', result, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+            if ok:
+                jpg_pub.publish(
+                    CompressedImage(
+                        header=msg.header, format='bgr8; jpeg compressed bgr8', data=jpeg.tobytes()
+                    )
                 )
-            )
 
 
 def main(args=None) -> None:
