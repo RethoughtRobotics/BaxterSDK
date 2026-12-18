@@ -137,16 +137,12 @@ class Tuck(object):
             return abs(head.pan()) <= baxter_interface.settings.HEAD_PAN_ANGLE_TOLERANCE
 
         self._node.get_logger().info('Moving head to neutral position')
-        # The head is cosmetic here: give up on it rather than hang if it cannot pan (e.g. a
-        # latched head_pan servo fault, which leaves it wherever it stopped).
+        start_pan = head.pan()
+        enabled_since = None
         deadline = time.time() + 5.0
         while not at_goal() and rclpy.ok():
             loop_start = time.time()
             if loop_start > deadline:
-                self._node.get_logger().warn(
-                    f'Head did not reach neutral (pan {head.pan():.2f} rad); '
-                    'continuing without it'
-                )
                 break
             rclpy.spin_once(self._node, timeout_sec=0.005)
 
@@ -154,6 +150,11 @@ class Tuck(object):
                 [pub.publish(Empty()) for pub in self._disable_pub.values()]
             if not self._rs.state().enabled:
                 self._enable_pub.publish(Bool(data=True))
+            else:
+                if enabled_since is None:
+                    enabled_since = loop_start
+                elif loop_start - enabled_since > 0.5 and abs(head.pan() - start_pan) < 0.02:
+                    break
 
             head.set_pan(0.0, 0.5, timeout=0)
             self._enforce_rate(loop_start)
