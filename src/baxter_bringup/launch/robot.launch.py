@@ -27,6 +27,13 @@ def _default_config_path() -> Path:
     return Path(get_package_share_directory('baxter_bringup')) / 'config' / 'robot.yaml'
 
 
+def _default_vr_config_path() -> Path:
+    source = Path(__file__).resolve().parents[2] / 'baxter_teleop' / 'config' / 'vr.yaml'
+    if source.is_file():
+        return source
+    return Path(get_package_share_directory('baxter_teleop')) / 'config' / 'vr.yaml'
+
+
 def _stringify(value: object) -> str:
     if value is None:
         return ''
@@ -43,13 +50,21 @@ def _read_yaml_mapping(path: Path) -> dict[str, str]:
     return {str(k): _stringify(v) for k, v in data.items()}
 
 
-def load_defaults(config_path: str | Path | None = None) -> dict[str, str]:
-    """Load stringified launch defaults from robot.yaml, optionally overlaid by config_path."""
+def load_defaults(
+    config_path: str | Path | None = None,
+    vr_config_path: str | Path | None = None,
+) -> dict[str, str]:
+    """Load bringup defaults (robot.yaml) and VR/teleop defaults (vr.yaml), with optional overlays."""
     defaults = _read_yaml_mapping(_default_config_path())
+    defaults.update(_read_yaml_mapping(_default_vr_config_path()))
     if config_path:
         override = Path(config_path)
         if override.resolve() != _default_config_path().resolve():
             defaults.update(_read_yaml_mapping(override))
+    if vr_config_path:
+        vr_override = Path(vr_config_path)
+        if vr_override.resolve() != _default_vr_config_path().resolve():
+            defaults.update(_read_yaml_mapping(vr_override))
     return defaults
 
 
@@ -98,9 +113,13 @@ def _resolve_rethought_ai_dir() -> Path | None:
     return None
 
 
-def build_actions(params: dict[str, str], config_path: str | Path | None = None) -> list:
-    """Build ROS 2 launch actions from YAML defaults overlaid with launch arguments."""
-    resolved = load_defaults(config_path)
+def build_actions(
+    params: dict[str, str],
+    config_path: str | Path | None = None,
+    vr_config_path: str | Path | None = None,
+) -> list:
+    """Build ROS 2 launch actions from robot.yaml + vr.yaml defaults overlaid with launch arguments."""
+    resolved = load_defaults(config_path, vr_config_path)
     for key, value in params.items():
         if value != '':
             resolved[key] = value
@@ -181,7 +200,18 @@ def build_actions(params: dict[str, str], config_path: str | Path | None = None)
         for arm in arms:
             node_args = ['--arm', arm]
             if mode == 'vr':
-                node_args.extend(['--input', 'vr'])
+                node_args.extend([
+                    '--input',
+                    'vr',
+                    '--vr-gain',
+                    resolved['vr_gain'],
+                    '--linear-speed',
+                    resolved['vr_linear_speed'],
+                    '--angular-speed',
+                    resolved['vr_angular_speed'],
+                    '--vr-config',
+                    resolved['vr_config'],
+                ])
                 if swap:
                     node_args.extend(['--swap-hands', 'false'])
             else:
@@ -252,18 +282,25 @@ def _launch_setup(context, *args, **kwargs):
         'sim',
     )
     config_path = LaunchConfiguration('config').perform(context).strip() or None
+    vr_config_path = LaunchConfiguration('vr_config').perform(context).strip() or None
     params = {k: LaunchConfiguration(k).perform(context) for k in keys}
-    return build_actions(params, config_path=config_path)
+    return build_actions(params, config_path=config_path, vr_config_path=vr_config_path)
 
 
 def generate_launch_description():
     """Generate the Baxter bringup launch description."""
     default_cfg = str(_default_config_path())
+    default_vr_cfg = str(_default_vr_config_path())
     return LaunchDescription([
         DeclareLaunchArgument(
             'config',
             default_value=default_cfg,
-            description='Path to bringup defaults YAML file (default: baxter_bringup/config/robot.yaml)',
+            description='Path to bringup stack YAML file (default: baxter_bringup/config/robot.yaml)',
+        ),
+        DeclareLaunchArgument(
+            'vr_config',
+            default_value=default_vr_cfg,
+            description='Path to VR and teleop behavior YAML file (default: baxter_teleop/config/vr.yaml)',
         ),
         DeclareLaunchArgument(
             'mode',

@@ -75,12 +75,13 @@ def test_defaults_yaml_loads_and_cli_overrides_custom_yaml(tmp_path: Path) -> No
     assert defaults['mode'] == 'vr'
     assert defaults['arm'] == 'both'
     assert defaults['torque'] == 'true'
+    assert defaults['vr_linear_speed'] == '0.3'
 
-    custom = tmp_path / 'custom.yaml'
-    custom.write_text(
-        'mode: policy\narm: left\ntorque: true\nno_gripper: true\nsim: true\ncamera: false\nwrist_cameras: false\n'
-    )
-    actions = robot_launch.build_actions({'arm': 'right'}, config_path=custom)
+    custom_robot = tmp_path / 'custom_robot.yaml'
+    custom_robot.write_text('mode: policy\narm: left\nsim: true\ncamera: false\nwrist_cameras: false\n')
+    custom_vr = tmp_path / 'custom_vr.yaml'
+    custom_vr.write_text('torque: true\nno_gripper: true\n')
+    actions = robot_launch.build_actions({'arm': 'right'}, config_path=custom_robot, vr_config_path=custom_vr)
     nodes = [a for a in actions if isinstance(a, Node)]
     assert len(nodes) == 1
     args = _node_args(nodes[0])

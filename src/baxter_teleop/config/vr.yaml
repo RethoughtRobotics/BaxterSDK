@@ -1,0 +1,19 @@
+---
+# Default VR and policy-teleop settings for baxter_teleop and baxter_bringup.
+# Axis mappings live in vr_axes_raw_id.yaml; robot joint limits live in teleop.yaml.
+
+vr_gain: 2.0  # 1/s
+vr_linear_speed: 0.3  # m/s
+vr_angular_speed: 1.0  # rad/s
+vr_config: vr_axes_raw_id.yaml
+
+# Operator stance (false = facing Baxter, true = standing beside Baxter)
+swap: false
+
+# Gripper and safety behavior
+no_gripper: false
+binary_gripper: ''  # threshold B in (0, 0.5], or '' for analog
+suppress_collision_avoidance: false
+
+# Policy mode (mode:=policy): use robot-side torque loop while cuff is held
+torque: true
