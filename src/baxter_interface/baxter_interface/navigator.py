@@ -26,8 +26,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 from baxter_core_msgs.msg import NavigatorState
-import baxter_dataflow
-from baxter_interface import digital_io
+from baxter_interface import digital_io, sync
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -75,10 +74,10 @@ class Navigator(object):
         self._id = location
         self._state = None
         self._callback_group = MutuallyExclusiveCallbackGroup()
-        self.button0_changed = baxter_dataflow.Signal()
-        self.button1_changed = baxter_dataflow.Signal()
-        self.button2_changed = baxter_dataflow.Signal()
-        self.wheel_changed = baxter_dataflow.Signal()
+        self.button0_changed = sync.Signal()
+        self.button1_changed = sync.Signal()
+        self.button2_changed = sync.Signal()
+        self.wheel_changed = sync.Signal()
 
         qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -102,7 +101,7 @@ class Navigator(object):
         self._outer_led_idx = 1
 
         init_err_msg = f'Navigator init failed to get current state from {nav_state_topic}'
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             self._node, lambda: self._state is not None, timeout_msg=init_err_msg
         )
 

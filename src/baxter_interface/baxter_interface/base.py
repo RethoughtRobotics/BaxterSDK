@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-import baxter_dataflow
+from baxter_interface import sync
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
@@ -132,7 +132,7 @@ class BaxterInterface:
         :param timeout_msg: Message attached to the TimeoutError if exceeded.
         :param body: Optional callable invoked each iteration.
         """
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             self._node,
             condition,
             timeout=timeout,

@@ -34,8 +34,8 @@ import operator
 import threading
 
 import baxter_control
-import baxter_dataflow
 import baxter_interface
+from baxter_interface import sync
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 import numpy as np
@@ -557,7 +557,7 @@ class JointTrajectoryActionServer(object):
             start_time = self._node.get_clock().now().nanoseconds * 1e-9
 
         while self._node.get_clock().now().nanoseconds * 1e-9 < start_time and rclpy.ok():
-            baxter_dataflow.sleep_ros(self._node, 0.001, self._cb_group)
+            sync.sleep_ros(self._node, 0.001, self._cb_group)
 
         _period = 1.0 / self._control_rate
 
@@ -593,7 +593,7 @@ class JointTrajectoryActionServer(object):
                 return result
             _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
             if _remaining > 0.0:
-                baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
+                sync.sleep_ros(self._node, _remaining, self._cb_group)
             now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
 
         last = trajectory_points[-1]
@@ -629,7 +629,7 @@ class JointTrajectoryActionServer(object):
             self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)
             _remaining = _period - (self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start)
             if _remaining > 0.0:
-                baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
+                sync.sleep_ros(self._node, _remaining, self._cb_group)
 
         now_from_start = self._node.get_clock().now().nanoseconds * 1e-9 - start_time
         self._update_feedback(deepcopy(last), joint_names, now_from_start, goal_handle)

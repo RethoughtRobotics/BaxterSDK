@@ -41,9 +41,10 @@ if [[ -n "$NO_CAMERA" ]]; then
     CAMERA=off
 elif ! pgrep -f "[r]ealsense2_camera_node.*third_eye" >/dev/null; then
     if lsusb 2>/dev/null | grep -qi realsense; then
+        THIRD_EYE_YAML="$(ros2 pkg prefix baxter_interface)/share/baxter_interface/config/third_eye.yaml"
         sed -e 's/^enable_depth: .*/enable_depth: true/' -e 's/^enable_gyro: .*/enable_gyro: true/' \
             -e 's/^enable_accel: .*/enable_accel: true/' \
-            "${WS_DIR}/install/baxter_interface/share/baxter_interface/config/third_eye.yaml" > "${OUT}.camera.yaml"
+            "${THIRD_EYE_YAML}" > "${OUT}.camera.yaml"
         printf 'depth_module.depth_profile: 640,480,30\nalign_depth.enable: true\nunite_imu_method: 2\n' >> "${OUT}.camera.yaml"
         setsid ros2 launch realsense2_camera rs_launch.py camera_namespace:=cameras camera_name:=third_eye \
             config_file:="${OUT}.camera.yaml" > "${OUT}.camera.log" 2>&1 < /dev/null & CAMERA_PID=$!

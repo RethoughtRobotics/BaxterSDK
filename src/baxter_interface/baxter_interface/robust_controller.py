@@ -28,7 +28,7 @@
 import errno
 
 from baxter_core_msgs.msg import RobustControllerStatus
-import baxter_dataflow
+from baxter_interface import sync
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -115,7 +115,7 @@ class RobustController(object):
             elif self._state == self.STATE_IDLE:
                 break
 
-            baxter_dataflow.sleep_ros(self._node, 0.5)
+            sync.sleep_ros(self._node, 0.5)
 
     def _on_shutdown(self):
         if self._state != self.STATE_IDLE:

@@ -28,7 +28,7 @@
 import errno
 
 from baxter_core_msgs.msg import AssemblyState
-import baxter_dataflow
+from baxter_interface import sync
 from rclpy.node import Node
 from std_msgs.msg import Bool
 from std_msgs.msg import Empty
@@ -55,7 +55,7 @@ class RobotEnable(object):
             AssemblyState, state_topic, self._state_callback, 10
         )
 
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node,
             lambda: self._state is not None,
             timeout=2.0,
@@ -66,7 +66,7 @@ class RobotEnable(object):
         self._state = msg
 
     def _toggle_enabled(self, node: Node, status):
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node,
             test=lambda: self._state is not None and self._state.enabled == status,
             timeout=2.0 if status else 5.0,
@@ -129,7 +129,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
 
         node.get_logger().info('Resetting robot...')
         try:
-            baxter_dataflow.wait_for(
+            sync.wait_for(
                 node,
                 test=is_reset,
                 timeout=3.0,
@@ -149,7 +149,7 @@ Please verify the Zenoh bridge is running and RMW_IMPLEMENTATION=rmw_zenoh_cpp i
 
         Robot must be reset to clear the stopped state.
         """
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             node,
             test=lambda: self._state is not None and self._state.stopped,
             timeout=3.0,

@@ -24,8 +24,8 @@ baxter_interface Repository Overview
      |       +-- robot_enable.py
      |       +-- robust_controller.py
      |       +-- settings.py
+     |       +-- sync.py                         executor-safe timing/signal helpers
      |   +-- baxter_control/                   generic control utilities
-     |   +-- baxter_dataflow/                  timing/program flow utilities
      |   +-- joint_trajectory_action/          joint trajectory action implementation
      |   +-- gripper_action/                   gripper action implementation
      |   +-- head_action/                      head action implementation

@@ -39,8 +39,7 @@ from baxter_core_msgs.msg import (
     EndEffectorProperties,
     EndEffectorState,
 )
-import baxter_dataflow
-from baxter_interface import settings
+from baxter_interface import settings, sync
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -77,9 +76,9 @@ class Gripper(object):
 
         self._state = None
         self._prop = EndEffectorProperties(id=-1)  # initialize w/unused value
-        self.on_type_changed = baxter_dataflow.Signal()
-        self.on_gripping_changed = baxter_dataflow.Signal()
-        self.on_moving_changed = baxter_dataflow.Signal()
+        self.on_type_changed = sync.Signal()
+        self.on_gripping_changed = sync.Signal()
+        self.on_moving_changed = sync.Signal()
 
         gripper_qos = QoSProfile(
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -124,7 +123,7 @@ class Gripper(object):
         )
 
         # Wait for the gripper state message to be populated
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             self._node,
             lambda: self._state is not None,
             timeout=5.0,
@@ -132,7 +131,7 @@ class Gripper(object):
         )
 
         # Wait for the gripper type to be populated
-        baxter_dataflow.wait_for(
+        sync.wait_for(
             self._node,
             lambda: self.type() is not None,
             timeout=5.0,
@@ -294,7 +293,7 @@ class Gripper(object):
         self._cmd_pub.publish(ee_cmd)
         if block:
             finish_time = self._node.get_clock().now().nanoseconds / 1e9 + timeout
-            cmd_seq = baxter_dataflow.wait_for(
+            cmd_seq = sync.wait_for(
                 self._node,
                 test=seq_test,
                 timeout=timeout,
@@ -308,7 +307,7 @@ class Gripper(object):
                 )
                 self._node.get_logger().debug(seq_msg)
             time_remain = max(0.5, finish_time - self._node.get_clock().now().nanoseconds / 1e9)
-            return baxter_dataflow.wait_for(
+            return sync.wait_for(
                 self._node,
                 test=test,
                 timeout=time_remain,
@@ -426,7 +425,7 @@ class Gripper(object):
                 and self._prop.product == default_product
             )
 
-        return baxter_dataflow.wait_for(
+        return sync.wait_for(
             self._node,
             test=test,
             timeout=timeout,
@@ -460,7 +459,7 @@ class Gripper(object):
                 and self._state.position == 0.0
             )
 
-        return baxter_dataflow.wait_for(
+        return sync.wait_for(
             self._node,
             test=test,
             timeout=timeout,

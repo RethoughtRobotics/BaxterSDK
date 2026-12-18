@@ -31,9 +31,8 @@ from math import fabs
 import threading
 
 from baxter_core_msgs.msg import HeadPanCommand
-import baxter_dataflow
 import baxter_interface
-from baxter_interface import settings
+from baxter_interface import settings, sync
 from control_msgs.action import SingleJointPosition
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
 import rclpy
@@ -158,7 +157,7 @@ class HeadActionServer(object):
                     self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start
                 )
                 if _remaining > 0.0:
-                    baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
+                    sync.sleep_ros(self._node, _remaining, self._cb_group)
 
             if rclpy.ok():
                 self._node.get_logger().error(

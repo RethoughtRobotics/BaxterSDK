@@ -30,8 +30,8 @@
 from math import fabs
 import threading
 
-import baxter_dataflow
 import baxter_interface
+from baxter_interface import sync
 from control_msgs.action import GripperCommand
 from rcl_interfaces.msg import SetParametersResult
 import rclpy
@@ -227,7 +227,7 @@ class GripperActionServer(object):
                     self._node.get_clock().now().nanoseconds * 1e-9 - _iter_start
                 )
                 if _remaining > 0.0:
-                    baxter_dataflow.sleep_ros(self._node, _remaining, self._cb_group)
+                    sync.sleep_ros(self._node, _remaining, self._cb_group)
 
             self._gripper.stop()
             if rclpy.ok():
