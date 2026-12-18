@@ -26,7 +26,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import collections
-from copy import deepcopy
+import copy
 import math
 import threading
 
@@ -34,13 +34,14 @@ from baxter_core_msgs.msg import (
     EndpointState,
     JointCommand,
 )
-from baxter_interface import settings, sync
-from baxter_interface.speed_gate import SpeedGate
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64
+
+from baxter_interface import settings, sync  # noqa: I100
+from baxter_interface.speed_gate import SpeedGate
 
 
 def step_joint_positions(
@@ -155,15 +156,21 @@ class Limb(object):
         self._gate.measured = self.joint_angles
 
         self._pub_speed_ratio = node.create_publisher(
-            Float64, ns + 'set_speed_ratio', latch_qos
+            Float64,
+            ns + 'set_speed_ratio',
+            latch_qos,
         )
 
         self._pub_joint_cmd = node.create_publisher(
-            JointCommand, ns + 'joint_command', cmd_qos
+            JointCommand,
+            ns + 'joint_command',
+            cmd_qos,
         )
 
         self._pub_joint_cmd_timeout = node.create_publisher(
-            Float64, ns + 'joint_command_timeout', latch_qos
+            Float64,
+            ns + 'joint_command_timeout',
+            latch_qos,
         )
 
         self._cartesian_state_sub = node.create_subscription(
@@ -187,16 +194,12 @@ class Limb(object):
             self.name.capitalize(),
             joint_state_topic,
         )
-        sync.wait_ready(
-            node, self._joints_ready, timeout=1.0, timeout_msg=err_msg
-        )
+        sync.wait_ready(node, self._joints_ready, timeout=1.0, timeout_msg=err_msg)
         err_msg = ('%s limb init failed to get current endpoint_state from %s') % (
             self.name.capitalize(),
             ns + 'endpoint_state',
         )
-        sync.wait_ready(
-            node, self._endpoint_ready, timeout=1.0, timeout_msg=err_msg
-        )
+        sync.wait_ready(node, self._endpoint_ready, timeout=1.0, timeout_msg=err_msg)
 
     def _on_joint_states(self, msg):
         with self._state_lock:
@@ -348,7 +351,7 @@ class Limb(object):
                            L{Limb.Quaternion}
         """
         with self._state_lock:
-            return deepcopy(self._cartesian_pose)
+            return copy.deepcopy(self._cartesian_pose)
 
     def endpoint_velocity(self):
         """
@@ -365,7 +368,7 @@ class Limb(object):
                        L{Limb.Point}
         """
         with self._state_lock:
-            return deepcopy(self._cartesian_velocity)
+            return copy.deepcopy(self._cartesian_velocity)
 
     def endpoint_effort(self):
         """
@@ -382,7 +385,7 @@ class Limb(object):
                       L{Limb.Point}
         """
         with self._state_lock:
-            return deepcopy(self._cartesian_effort)
+            return copy.deepcopy(self._cartesian_effort)
 
     def set_command_timeout(self, timeout):
         """
@@ -501,7 +504,11 @@ class Limb(object):
         return self.move_to_joint_positions(angles, timeout)
 
     def move_to_joint_positions(
-        self, positions, timeout=15.0, threshold=settings.JOINT_ANGLE_TOLERANCE, test=None
+        self,
+        positions,
+        timeout=15.0,
+        threshold=settings.JOINT_ANGLE_TOLERANCE,
+        test=None,
     ):
         """
         Command the limb to the provided positions (blocking).
@@ -534,16 +541,13 @@ class Limb(object):
             return joint_diff
 
         diffs = [genf(j, a) for j, a in positions.items() if j in cmd]
+        timeout_msg = f'{self.name.capitalize()} limb failed to reach commanded joint positions'
         self.set_joint_positions(ramped_cmd())
         return sync.stream_until(
             self._node,
-            test=lambda: (
-                callable(test) and test() or (all(diff() < threshold for diff in diffs))
-            ),
+            test=lambda: (callable(test) and test() or all(diff() < threshold for diff in diffs)),  # noqa: E501
             timeout=timeout,
-            timeout_msg=(
-                '%s limb failed to reach commanded joint positions' % (self.name.capitalize(),)
-            ),
+            timeout_msg=timeout_msg,
             rate=100,
             raise_on_error=False,
             body=lambda: self.set_joint_positions(ramped_cmd()),

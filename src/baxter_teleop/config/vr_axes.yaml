@@ -1,5 +1,5 @@
 ---
-# VR controller -> TCP frame mapping (`baxter_teleop --input vr --vr-config vr_axes.yaml`).
+# VR controller to TCP frame mapping (`baxter_teleop --input vr --vr-config vr_axes.yaml`).
 # Each list maps TCP [x, y, z] to a signed controller axis using x, y, z once each.
 linear_axes: [+z, -x, -y]
 angular_axes: [+z, -x, +y]

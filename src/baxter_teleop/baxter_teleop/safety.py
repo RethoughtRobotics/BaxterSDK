@@ -1,7 +1,7 @@
 """Validation policy and Pinocchio collision guards for teleop command streams."""
 
-from pathlib import Path
 import threading
+from pathlib import Path
 
 import numpy as np
 import pinocchio as pin
@@ -281,7 +281,7 @@ class RobotCollisionGuard:
             return qdot, None
 
         cp = self._geom.collisionPairs[active[0][1]]
-        pair_name = f'{self._geom.geometryObjects[cp.first].name} <-> {self._geom.geometryObjects[cp.second].name}'
+        pair_name = f'{self._geom.geometryObjects[cp.first].name} and {self._geom.geometryObjects[cp.second].name}'
         out = qdot.copy()
         clipped = False
         normals = []
