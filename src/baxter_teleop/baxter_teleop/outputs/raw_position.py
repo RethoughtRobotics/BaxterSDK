@@ -219,8 +219,9 @@ class WhileHeld:
 
     STALE = 0.05  # s
 
-    def __init__(self, free, held, is_held, measured=None, max_speed=None):
+    def __init__(self, free, held, is_held, measured=None, max_speed=None, yield_to=None):
         self.free, self.held, self.is_held, self.measured = free, held, is_held, measured
+        self.yield_to = yield_to
         self.max_speed = None if max_speed is None else np.asarray(max_speed, dtype=float)
         self._was_held, self._hold = False, None
         self._resolved = False  # unlatch() came before this let-go was seen here: no latch for it
@@ -258,6 +259,10 @@ class WhileHeld:
             self.held.release()
         if held:
             self._sent_at = -np.inf  # back in position mode, the first command starts from the arm
+            if self.yield_to is not None and self.yield_to():
+                if hasattr(self.held, 'release'):
+                    self.held.release()
+                return
             self.held(setpoint)
         else:
             self.free(self._limited(self._hold if self._hold is not None else setpoint))

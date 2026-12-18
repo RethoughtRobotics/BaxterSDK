@@ -66,3 +66,30 @@ def test_while_held_routes_cuff_to_torque_and_holds_on_release():
     send.unlatch()
     send(sp)
     np.testing.assert_allclose(free[-1].position, sp.position)
+
+
+def test_while_held_yields_to_collision_wall():
+    class FakeTorque:
+        def __init__(self):
+            self.sent, self.releases = [], 0
+
+        def __call__(self, sp):
+            self.sent.append(sp)
+
+        def release(self):
+            self.releases += 1
+
+    free, held, wall = [], FakeTorque(), {'active': False}
+    send = WhileHeld(free.append, held, lambda: True, yield_to=lambda: wall['active'])
+    sp = Setpoint(np.zeros(7), np.zeros(7), np.zeros(7))
+
+    send(sp)
+    assert len(held.sent) == 1 and held.releases == 0
+
+    wall['active'] = True
+    send(sp)
+    assert len(held.sent) == 1 and held.releases == 1
+
+    wall['active'] = False
+    send(sp)
+    assert len(held.sent) == 2

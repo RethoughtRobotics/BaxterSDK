@@ -189,3 +189,27 @@ def test_synchronized_tuck_ramp_clears_head_and_screen():
             pin.updateGeometryPlacements(guard._model, guard._data, guard._geom, guard._gdata, guard._full_q(q))
             min_head = min(float(pin.computeDistance(guard._geom, guard._gdata, i).min_distance) for i in head_pairs)
             assert min_head > 0.03
+
+
+def test_repulsive_torque_is_zero_when_clear_and_pushes_outward_near_collision():
+    from scipy.spatial.transform import Rotation
+
+    from baxter_teleop.tcp_ik import solve
+
+    kin = ArmKinematics('left')
+    guard = RobotCollisionGuard('left')
+
+    tau_clear, pair_clear = guard.repulsive_torque(HOME, np.zeros(7))
+    assert pair_clear is None and not np.any(tau_clear)
+
+    near_head, _ = solve(kin, HOME, np.array([0.25, 0.10, 0.68]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    tau, pair = guard.repulsive_torque(near_head, np.zeros(7))
+    assert pair is not None
+    assert np.all(np.abs(tau) <= RobotCollisionGuard.WALL_TORQUE_LIMIT + 1e-9)
+
+    step = 0.01 * (tau / np.linalg.norm(tau))
+    assert guard.min_distance(near_head + step) > guard.min_distance(near_head)
+
+    inward = -0.5 * (tau / np.linalg.norm(tau))
+    tau_damped, _ = guard.repulsive_torque(near_head, inward)
+    assert np.linalg.norm(tau_damped) >= np.linalg.norm(tau)

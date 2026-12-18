@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 import rclpy
+from baxter_core_msgs.msg import JointCommand
 from rclpy.executors import SingleThreadedExecutor, TimeoutException
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
@@ -28,7 +29,7 @@ from .kinematics import ArmKinematics
 from .outputs.raw_position import JointCommandPublisher, TorqueTargetPublisher, WhileHeld, start_raw_position_output
 from .outputs.replay_stream import ReplayStream
 from .outputs.velocity import VelocityOutput
-from .safety import CommandValidator, HeadKeepOut, RobotCollisionGuard
+from .safety import CommandValidator, RobotCollisionGuard
 from .settings import DEFAULTS, LIMITS, TCP_OFFSET, joint_names, servo_feedback_for
 from .telemetry import Telemetry
 
@@ -159,6 +160,11 @@ class Teleop:
         self.velocity_output = VelocityOutput(self.limb, self.joint_names, self.joint_acceleration_limits, self.dt)
         self.raw_output = None
         self._release_hold = False  # a let-go hold is playing (--input plan --torque): no position hold over it
+        self._wall_active = False
+        self._wall_until = 0.0
+        self._wall_suppressed_at = 0.0
+        self._wall_cmd_pub = None
+        self._wall_suppress_pubs = ()
         # With `torque`, a played plan (output 'replay') stays in position mode, which carries any payload, and
         # goes to the torque loop only while the cuff is held; any other output goes to the torque loop throughout.
         self.torque_when_held = torque and output == 'replay'
@@ -173,10 +179,11 @@ class Teleop:
                     lambda: self._cuff is not None and self._cuff.held,
                     self._current_q,
                     np.array([JC_VELOCITY[name.rsplit('_', 1)[-1]] for name in self.joint_names]),
+                    yield_to=lambda: self._wall_active,
                 )
                 self._while_held, self._release_hold = send, False
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
-            self.raw_output.guard = HeadKeepOut(ArmKinematics(arm))  # its own: the stream ticks on its thread
+            self.raw_output.guard = RobotCollisionGuard(arm)
             self.raw_output.start()
         elif output != 'velocity':
             self.raw_output = start_raw_position_output(
@@ -209,6 +216,13 @@ class Teleop:
             self._other_joint_sub = self.node.create_subscription(
                 JointState, '/robot/joint_states', self._on_other_joint_states, other_qos
             )
+            if self._guard is not None:
+                ns = f'/robot/limb/{arm}/'
+                self._wall_cmd_pub = self.node.create_publisher(JointCommand, ns + 'joint_command', other_qos)
+                self._wall_suppress_pubs = tuple(
+                    self.node.create_publisher(Empty, ns + topic, 1)
+                    for topic in ('suppress_cuff_interaction', 'suppress_contact_safety')
+                )
 
         # A terminal cannot see key release, so a key stays active for a hold window after
         # each character. The first window covers the OS auto-repeat delay (500 ms default).
@@ -298,6 +312,50 @@ class Teleop:
         """The arm's measured joint angles, in joint order."""
         angles = self.limb.joint_angles()
         return np.array([angles[name] for name in self.joint_names], dtype=np.float32)
+
+    def _current_qd(self):
+        """The arm's measured joint velocities, in joint order."""
+        if not hasattr(self.limb, 'joint_velocities'):
+            return np.zeros(len(self.joint_names), dtype=np.float32)
+        vels = self.limb.joint_velocities()
+        return np.array([vels.get(name, 0.0) for name in self.joint_names], dtype=np.float32)
+
+    def _guard_cuff(self, q_meas):
+        """Apply a passive repulsive torque wall while kinesthetic cuff guiding enters a collision margin."""
+        if self._guard is None or self._cuff is None or self._wall_cmd_pub is None:
+            return
+        now = time.monotonic()
+        if self._cuff.held:
+            tau, pair = self._guard.repulsive_torque(q_meas, self._current_qd())
+            if pair is not None:
+                self._wall_active = True
+                self._wall_until = now + 0.25
+                self._wall_cmd_pub.publish(
+                    JointCommand(mode=JointCommand.TORQUE_MODE, command=tau.tolist(), names=list(self.joint_names))
+                )
+                if now - self._wall_suppressed_at > 0.05:
+                    self._wall_suppressed_at = now
+                    for pub in self._wall_suppress_pubs:
+                        pub.publish(Empty())
+                if now - self._guard_warn_at > 2.0:
+                    self._guard_warn_at = now
+                    self.node.get_logger().warn(f'Kinesthetic collision wall: {pair}')
+            elif now < self._wall_until:
+                self._wall_active = False
+                self._wall_cmd_pub.publish(
+                    JointCommand(
+                        mode=JointCommand.TORQUE_MODE,
+                        command=[0.0] * len(self.joint_names),
+                        names=list(self.joint_names),
+                    )
+                )
+            else:
+                self._wall_active = False
+        elif self._wall_active or now < self._wall_until:
+            self._wall_active = False
+            self._wall_until = 0.0
+            if not self._release_hold:
+                self.limb.set_joint_positions(self.limb.joint_angles())
 
     def _servo_q(self, q_meas):
         """Configuration the servo and IK close on: the raw setpoint with servo_feedback='setpoint'
@@ -432,6 +490,7 @@ class Teleop:
                         on_key(key)
 
                 q_meas = self._current_q()
+                self._guard_cuff(q_meas)
                 tcp_position, tcp_rotation = self.kinematics.tcp(q_meas)
                 # /teleop/{arm}/tcp stays the measured TCP; the servo closes on _servo_q().
                 self.telemetry.tcp(tcp_position, tcp_rotation)
