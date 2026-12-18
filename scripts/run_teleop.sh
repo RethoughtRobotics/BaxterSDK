@@ -41,7 +41,8 @@
 #   --zed                    use the ZED camera as third_eye (default)
 #   --realsense              use the RealSense D435i as third_eye
 #   --no-camera              do not start the third_eye camera
-#   --no-viz                 no Rerun viewer (with --record, --session or the record prompt)
+#   --viz                    open Rerun viewer and live correction plot GUIs (off by default)
+#   --no-viz                 disable viewer/plot GUIs (default; kept for compatibility)
 #   teleop options           any option of python -m baxter_teleop, listed below
 
 # Defaults come from src/baxter_teleop/config/teleop.yaml; options given here override them. Raw
@@ -88,7 +89,7 @@ STEER=""
 STIFFNESS=""
 TORQUE=""
 TAKEOVER=""
-NO_VIZ=""
+NO_VIZ=1
 NO_COLLISION=""
 while (( $# )); do
     case "$1" in
@@ -113,7 +114,7 @@ while (( $# )); do
             if [[ "$1" == --session ]]; then SESSION="${2:-}"; shift; else SESSION="${1#*=}"; fi
             # A name, never the next flag: "--session --policy" once created a session called --policy.
             if [[ ! "$SESSION" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
-                echo "ERROR: --session needs a name (letters, digits, _ . -), e.g. Move_the_box_to_the_target, got '${SESSION}'" >&2; exit 1
+                echo "ERROR: --session needs a name (letters, digits, _ . -), e.g. Pick_up_the_object, got '${SESSION}'" >&2; exit 1
             fi
             if [[ "$SESSION" == *_ || "$SESSION" == *__* ]]; then
                 echo "ERROR: --session ${SESSION}: an underscore is a space in the prompt, so no trailing or double one" >&2; exit 1
@@ -134,6 +135,7 @@ while (( $# )); do
         --takeover)
             TAKEOVER=replace
             if [[ "${2:-}" == replace || "${2:-}" == nudge ]]; then TAKEOVER="$2"; shift; fi ;;
+        --viz) NO_VIZ="" ;;
         --no-viz) NO_VIZ=1 ;;
         --no-collision-avoidance) NO_COLLISION=1 ;;
         --swap)  SWAP=1; ARGS+=(--swap-hands false) ;;
