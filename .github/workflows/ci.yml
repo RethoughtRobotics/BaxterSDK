@@ -1,3 +1,4 @@
+---
 name: ROS 2 Multi-Distro CI
 
 on:
@@ -10,6 +11,9 @@ jobs:
   ros2-build-and-test:
     name: ${{ matrix.distro }}
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +39,7 @@ jobs:
           colcon build --base-paths src --symlink-install
 
       - name: Run core ament lint and unit tests
-        run: |
+        run: |-
           source /opt/ros/${{ matrix.distro }}/setup.bash
           source install/setup.bash
           colcon test --base-paths src --event-handlers console_cohesion+
