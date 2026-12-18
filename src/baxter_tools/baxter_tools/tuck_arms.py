@@ -34,6 +34,7 @@ import time
 
 from baxter_core_msgs.msg import CollisionAvoidanceState
 import baxter_interface
+from baxter_interface.limb import step_joint_positions
 import rclpy
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import remove_ros_args
@@ -52,7 +53,9 @@ class Tuck(object):
             'right': baxter_interface.Limb('right', node),
         }
         self._tuck = tuck_cmd
-        self._period = 1.0 / 20.0  # Exactly 20 Hz
+        self._period = 1.0 / 50.0  # 50 Hz smooth position ramp
+        self._head = None
+        self._head_centered = True
         self._tuck_threshold = 0.2  # radians
         self._peak_angle = -1.6  # radians
         self._arm_state = {
@@ -130,72 +133,66 @@ class Tuck(object):
             time.sleep(self._period - elapsed)
 
     def _prepare_to_tuck(self):
-        head = baxter_interface.Head(self._node)
-        start_disabled = not self._rs.state().enabled
-
-        def at_goal():
-            return abs(head.pan()) <= baxter_interface.settings.HEAD_PAN_ANGLE_TOLERANCE
-
-        self._node.get_logger().info('Moving head to neutral position')
-        start_pan = head.pan()
-        enabled_since = None
-        deadline = time.time() + 5.0
-        while not at_goal() and rclpy.ok():
-            loop_start = time.time()
-            if loop_start > deadline:
-                break
-            rclpy.spin_once(self._node, timeout_sec=0.005)
-
-            if start_disabled:
-                [pub.publish(Empty()) for pub in self._disable_pub.values()]
-            if not self._rs.state().enabled:
-                self._enable_pub.publish(Bool(data=True))
-            else:
-                if enabled_since is None:
-                    enabled_since = loop_start
-                elif loop_start - enabled_since > 0.5 and abs(head.pan() - start_pan) < 0.02:
-                    break
-
-            head.set_pan(0.0, 0.5, timeout=0)
-            self._enforce_rate(loop_start)
-
-        if start_disabled:
-            while self._rs.state().enabled and rclpy.ok():
-                loop_start = time.time()
-                rclpy.spin_once(self._node, timeout_sec=0.005)
-
-                [pub.publish(Empty()) for pub in self._disable_pub.values()]
-                self._enable_pub.publish(Bool(data=False))
-                self._enforce_rate(loop_start)
+        self._head = baxter_interface.Head(self._node)
+        self._head_centered = False
+        if self._rs.state().enabled:
+            self._head.set_pan(0.0, 0.5, timeout=0)
+            self._head_centered = True
 
     def _move_to(self, tuck, disabled):
         for limb in self._limbs:
+            self._arms[limb].set_joint_position_speed(0.5)
             if disabled[limb]:
                 self._disable_pub[limb].publish(Empty())
 
-        while (
-            any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
-            and rclpy.ok()
-        ):
-            loop_start = time.time()
+        cmd = {limb: self._arms[limb].joint_angles() for limb in self._limbs}
+        vel = {limb: {j: 0.0 for j in cmd[limb]} for limb in self._limbs}
+        try:
+            while (
+                any(self._arm_state['tuck'][limb] != goal for limb, goal in tuck.items())
+                and rclpy.ok()
+            ):
+                loop_start = time.time()
 
-            rclpy.spin_once(self._node, timeout_sec=0.005)
+                rclpy.spin_once(self._node, timeout_sec=0.005)
 
-            if not self._rs.state().enabled:
-                self._enable_pub.publish(Bool(data=True))
+                enabled = self._rs.state().enabled
+                if not enabled:
+                    self._enable_pub.publish(Bool(data=True))
+                elif not self._head_centered and self._head is not None:
+                    self._head.set_pan(0.0, 0.5, timeout=0)
+                    self._head_centered = True
 
+                for limb in self._limbs:
+                    if disabled[limb]:
+                        self._disable_pub[limb].publish(Empty())
+                    if limb in tuck:
+                        measured = self._arms[limb].joint_angles()
+                        if not enabled:
+                            cmd[limb] = measured
+                            vel[limb] = {j: 0.0 for j in measured}
+                            continue
+                        joint_names = [
+                            limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']
+                        ]
+                        target = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
+                        step_joint_positions(
+                            cmd[limb],
+                            vel[limb],
+                            target,
+                            measured,
+                            self._period,
+                            max_vel=0.5,
+                            max_acc=1.0,
+                            max_lead=0.15,
+                        )
+                        self._arms[limb].set_joint_positions(cmd[limb])
+
+                self._check_arm_state()
+                self._enforce_rate(loop_start)
+        finally:
             for limb in self._limbs:
-                if disabled[limb]:
-                    self._disable_pub[limb].publish(Empty())
-                if limb in tuck:
-                    joint_names = [
-                        limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']
-                    ]
-                    cmd = dict(zip(joint_names, self._joint_moves[tuck[limb]][limb]))
-                    self._arms[limb].set_joint_positions(cmd)
-
-            self._check_arm_state()
-            self._enforce_rate(loop_start)
+                self._arms[limb].set_joint_position_speed(0.3)
 
         if any(self._arm_state['collide'].values()):
             self._rs.disable(self._node)
