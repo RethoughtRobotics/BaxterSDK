@@ -59,6 +59,7 @@ class Tuck(object):
         self._head = None
         self._head_centered = True
         self._tuck_threshold = 0.2  # radians
+        self._untuck_threshold = 0.04  # radians
         self._peak_angle = -1.6  # radians
         self._arm_state = {
             'tuck': {'left': 'none', 'right': 'none'},
@@ -114,19 +115,18 @@ class Tuck(object):
         self._check_arm_state()
 
     def _check_arm_state(self):
-        def diff_check(a, b):
-            return abs(a - b) <= self._tuck_threshold
-
         for limb in self._limbs:
             joint_names = [limb + '_' + j for j in ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']]
             angles = [self._arms[limb].joint_angle(joint) for joint in joint_names]
 
-            untuck_goal = list(map(diff_check, angles, self._joint_moves['untuck'][limb]))
-            tuck_goal = list(map(diff_check, angles[0:4], self._joint_moves['tuck'][limb][0:4]))
+            untuck_ref = self._joint_moves['untuck'][limb]
+            tuck_ref = self._joint_moves['tuck'][limb][0:4]
+            at_untuck = [abs(a - b) <= self._untuck_threshold for a, b in zip(angles, untuck_ref)]
+            at_tuck = [abs(a - b) <= self._tuck_threshold for a, b in zip(angles[0:4], tuck_ref)]
 
-            if all(untuck_goal):
+            if all(at_untuck):
                 self._arm_state['tuck'][limb] = 'untuck'
-            elif all(tuck_goal):
+            elif all(at_tuck):
                 self._arm_state['tuck'][limb] = 'tuck'
             else:
                 self._arm_state['tuck'][limb] = 'none'
