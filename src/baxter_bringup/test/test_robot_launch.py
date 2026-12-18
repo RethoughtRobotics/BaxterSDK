@@ -70,6 +70,26 @@ def test_session_launches_recorder_process(monkeypatch: pytest.MonkeyPatch, tmp_
     assert len(procs) == 1
 
 
+def test_defaults_yaml_loads_and_cli_overrides_custom_yaml(tmp_path: Path) -> None:
+    defaults = robot_launch.load_defaults()
+    assert defaults['mode'] == 'vr'
+    assert defaults['arm'] == 'both'
+    assert defaults['torque'] == 'true'
+
+    custom = tmp_path / 'custom.yaml'
+    custom.write_text(
+        'mode: policy\narm: left\ntorque: true\nno_gripper: true\nsim: true\ncamera: false\nwrist_cameras: false\n'
+    )
+    actions = robot_launch.build_actions({'arm': 'right'}, config_path=custom)
+    nodes = [a for a in actions if isinstance(a, Node)]
+    assert len(nodes) == 1
+    args = _node_args(nodes[0])
+    assert '--arm' in args and 'right' in args
+    assert '--input' in args and 'plan' in args
+    assert '--torque' in args
+    assert '--no-gripper' in args
+
+
 @pytest.mark.parametrize(
     'overrides',
     [
