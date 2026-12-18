@@ -114,3 +114,36 @@ def test_vr_target_clamp_lead_prevents_goal_windup_at_wall():
     target.clamp_lead(np.array([0.30, 0.0, 0.50]), max_lead=0.03)
     p0_new = target.reference[0]
     assert np.allclose(p0_new, [0.13, 0.0, 0.50], atol=1e-6)  # 0.20 m lead pulled to 0.03 m ahead of tcp
+
+
+def test_robot_collision_guard_tangent_and_retreat_performance():
+    import time
+    from baxter_teleop.kinematics import ArmKinematics
+
+    guard = RobotCollisionGuard('left')
+    kin = ArmKinematics('left')
+    q = np.array([0.08, -1.0, -1.19, 1.94, 0.67, 1.03, -0.50], dtype=float)
+    vr_pos, _ = kin.tcp(q)
+    dt = 0.01
+    t0 = time.perf_counter()
+    for step in range(150):
+        vr_pos = vr_pos + np.array([-0.004, -0.008, 0.004] if step < 75 else [0.004, 0.008, -0.004])
+        p_fk, _ = kin.tcp(q)
+        twist = np.concatenate([np.clip(6.0 * (vr_pos - p_fk), -2.0, 2.0), np.zeros(3)])
+        J = kin.jacobian(q)
+        qdot = J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), twist)
+        qdot_safe, pair = guard.project(q, qdot, dt)
+        if pair is not None:
+            delta = vr_pos - p_fk
+            dist = float(np.linalg.norm(delta))
+            if dist > 0.03:
+                vr_pos = p_fk + delta * (0.03 / dist)
+        q_next = q + qdot_safe * dt
+        assert guard.allows(q, q_next), f'allows() stalled tangent/retreat at step {step}'
+        q = q_next
+        if step == 74:
+            p_turn = kin.tcp(q)[0].copy()
+        if step == 85:
+            assert kin.tcp(q)[0][1] > p_turn[1] + 0.01
+    assert (time.perf_counter() - t0) < 1.0
+
