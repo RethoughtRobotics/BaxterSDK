@@ -244,6 +244,12 @@ class CamerasNode(LifecycleNode):
         self._destroy_entities()
         return TransitionCallbackReturn.SUCCESS
 
+    def on_error(self, state: LifecycleState) -> TransitionCallbackReturn:
+        """Release subscriptions and publishers on lifecycle error."""
+        self.get_logger().error(f'Lifecycle error from state {state.label}; cleaning up')
+        self._destroy_entities()
+        return TransitionCallbackReturn.SUCCESS
+
     def _destroy_entities(self) -> None:
         with self._lock:
             self._active = False

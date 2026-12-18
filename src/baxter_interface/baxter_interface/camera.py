@@ -75,15 +75,18 @@ class CameraController(object):
         list_svc: Any = self._node.create_client(
             ListCameras, '/cameras/list', callback_group=self._cb_group
         )
-        while not list_svc.wait_for_service(timeout_sec=10):
+        while rclpy.ok() and not list_svc.wait_for_service(timeout_sec=1.0):
             self._node.get_logger().warn(
                 'CameraController: Waiting for service /cameras/list to become available...'
             )
 
+        if not rclpy.ok():
+            raise RuntimeError('CameraController interrupted while waiting for /cameras/list')
         future = list_svc.call_async(ListCameras.Request())
-        rclpy.spin_until_future_complete(self._node, future)
+        rclpy.spin_until_future_complete(self._node, future, timeout_sec=5.0)
         list_resp = future.result()
-        assert list_resp is not None
+        if list_resp is None:
+            raise TimeoutError('Timed out calling /cameras/list')
         if self._id not in list_resp.cameras:
             raise AttributeError(
                 (
