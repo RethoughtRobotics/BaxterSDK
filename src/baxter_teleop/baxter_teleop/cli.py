@@ -67,6 +67,11 @@ def parser():
         help='send setpoints to the robot-side torque loop (torque_executor.py in the baxter-zenoh bridge container), never to Baxter',
     )
     p.add_argument(
+        '--suppress-collision-avoidance',
+        action='store_true',
+        help='publish /robot/limb/{arm}/suppress_collision_avoidance at 10 Hz while teleop runs',
+    )
+    p.add_argument(
         '--no-gripper',
         action='store_true',
         help='leave the gripper to the cuff buttons: the VR trigger does not drive it and going home (B, '
@@ -184,6 +189,7 @@ def main(argv=None):
     teleop = Teleop(
         arm=args.arm,
         torque=args.torque,
+        suppress_collision_avoidance=args.suppress_collision_avoidance,
         output=args.output,
         ik=args.ik,
         posture_gain=args.posture_gain,
