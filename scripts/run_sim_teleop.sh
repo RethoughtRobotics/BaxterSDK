@@ -92,9 +92,9 @@ fi
 
 # --no-camera: the sim renders third_eye (--cameras); a real camera plugged in would publish on the same topic
 if [[ "$INPUT" == policy ]]; then
-    "${SCRIPT_DIR}/run_teleop.sh" --no-camera "${ARGS[@]}"
+    start "${SCRIPT_DIR}/run_teleop.sh" --no-camera "${ARGS[@]}"
 else
-    "${SCRIPT_DIR}/run_teleop.sh" --no-camera --input "$INPUT" "${ARGS[@]}"
+    start "${SCRIPT_DIR}/run_teleop.sh" --no-camera --input "$INPUT" "${ARGS[@]}"
 fi
 echo "Sim and RViz are running. Ctrl+C here to stop them."
 wait "${groups[@]}"

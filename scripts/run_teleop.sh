@@ -174,10 +174,11 @@ teleop_cmd() {  # $1: arm, or empty when --arm was given directly
     elif [[ "$POLICY" == target ]]; then
         policy_args=" --vr-config vr_axes_policy.yaml --vr-topic /policy/${arm}/target --vr-trigger-topic /policy/${arm}/trigger${TAKEOVER:+ --takeover $TAKEOVER}${STEER:+ --steer}${STIFFNESS:+ --stiffness}${TORQUE:+ --torque}"
     fi
-    echo "cd '${WS_DIR}' \
+    echo "echo \$\$ > '${STATE_DIR}/pane_${arm}.pid'
+trap \"touch '${STATE_DIR}/done_${arm}'\" EXIT
+cd '${WS_DIR}' \
   && source '${SCRIPT_DIR}/env.sh' \
-  && { ${suppress}'${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop$(printf ' %q' "${ARGS[@]}")${1:+ --arm $1}${policy_args};${unsuppress} }; \
-  echo; read -rp 'Teleop exited. Press Enter to close.'"
+  && { ${suppress}'${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop$(printf ' %q' "${ARGS[@]}")${1:+ --arm $1}${policy_args};${unsuppress} }"
 }
 # RethoughtAI recorder; baxter_core_msgs (its button messages) come from the Baxter workspace. With a session,
 # adapt lerobot --watch exports each saved episode beside it (measured labels led 6 steps, the grippers always, even
@@ -207,11 +208,17 @@ record_cmd() {
     fi
     # The single quotes go into the pane's command so a session name stays one word; ${SESSION} expands here.
     # shellcheck disable=SC2016
-    echo "cd '${RAI_DIR}' \
+    echo "echo \$\$ > '${STATE_DIR}/pane_record.pid'
+VIZ_PIDS=()
+cleanup_prompt() {
+    for p in \"\${VIZ_PIDS[@]}\"; do kill \"\$p\" 2>/dev/null || true; done
+}
+trap cleanup_prompt EXIT
+trap 'exit 130' INT TERM HUP
+cd '${RAI_DIR}' \
   && source '${SCRIPT_DIR}/env.sh' \
   && source .venv/bin/activate \
-  && { ${exporter_cmd:+set -m; }${exporter_cmd}record record baxter.yaml${SESSION:+ --session '${SESSION}'}${OTHER_ARM:+ --exclude ${OTHER_ARM}}${NO_VIZ:+ --no-viz};${joined} }; \
-  echo; read -rp 'Recorder exited. Press Enter to close.'"
+  && { ${exporter_cmd:+set -m; }${exporter_cmd}record record baxter.yaml${SESSION:+ --session '${SESSION}'}${OTHER_ARM:+ --exclude ${OTHER_ARM}}${NO_VIZ:+ --no-viz};${joined} }"
 }
 # One arm: the recorder skips the other side's topics (camera, teleop, gripper)
 OTHER_ARM=""
@@ -278,7 +285,8 @@ fi
 # One script per pane, run by either terminal backend: the teleop per arm and, below, record_teleop.sh
 # typed in and waiting for Enter, or with --record the RethoughtAI recorder.
 RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/baxter_teleop"
-mkdir -p "$RUN_DIR"
+STATE_DIR="${RUN_DIR}/state_$$"
+mkdir -p "$RUN_DIR" "$STATE_DIR"
 for arm in "${ARM_LIST[@]}"; do
     teleop_cmd "${arm/given/}" > "${RUN_DIR}/teleop_${arm}.sh"
 done
@@ -289,14 +297,35 @@ else
     # the window hangs it up); not with --no-viz.
     viewer=""
     if [[ -z "$NO_VIZ" ]]; then
-        viewer="(cd '${RAI_DIR}' && source '${SCRIPT_DIR}/env.sh' && source .venv/bin/activate && exec record view baxter.yaml${OTHER_ARM:+ --exclude ${OTHER_ARM}}) > /dev/null 2>&1 &"
+        viewer="(cd '${RAI_DIR}' && source '${SCRIPT_DIR}/env.sh' && source .venv/bin/activate && exec record view baxter.yaml${OTHER_ARM:+ --exclude ${OTHER_ARM}}) > /dev/null 2>&1 & VIZ_PIDS+=(\$!)"
     fi
     cat > "${RUN_DIR}/record_prompt.sh" <<PROMPT
+echo \$\$ > '${STATE_DIR}/pane_record.pid'
+VIZ_PIDS=()
+cleanup_prompt() {
+    for p in "\${VIZ_PIDS[@]}"; do kill "\$p" 2>/dev/null || true; done
+}
+trap cleanup_prompt EXIT
+trap 'exit 130' INT TERM HUP
 ${viewer}
+_prompt_pid=\$\$
+(
+    while true; do
+        done_count=0
+        for f in '${STATE_DIR}'/done_*; do [[ -e "\$f" ]] && ((done_count++)); done
+        (( done_count >= ${#ARM_LIST[@]} )) && break
+        sleep 0.3
+    done
+    kill -TERM "\$_prompt_pid" 2>/dev/null || true
+) &
+_watcher_pid=\$!
+VIZ_PIDS+=("\$_watcher_pid")
 cd '${SCRIPT_DIR}'
 echo 'Press Enter to record this session (edit the label first if you like). Ctrl+C stops recording.'
-read -e -p '\$ ' -i './record_teleop.sh baseline' cmd && history -s "\$cmd" && eval "\$cmd"
-exec bash
+if read -e -p '\$ ' -i './record_teleop.sh baseline' cmd; then
+    kill "\$_watcher_pid" 2>/dev/null || true
+    history -s "\$cmd" && eval "\$cmd"
+fi
 PROMPT
 fi
 
@@ -304,7 +333,7 @@ fi
 if [[ -z "$NO_VIZ" && -n "${DISPLAY:-}" ]]; then
     plot_arm=both
     if (( ${#ARM_LIST[@]} == 1 )) && [[ -n "${ARM_LIST[0]/given/$GIVEN_ARM}" ]]; then plot_arm="${ARM_LIST[0]/given/$GIVEN_ARM}"; fi
-    sed -i "1i (source '${SCRIPT_DIR}/env.sh' \&\& exec '${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop.diagnostics.correction_plot --arm ${plot_arm}) > /dev/null 2>\&1 \&" \
+    sed -i "/^trap cleanup_prompt EXIT$/a (source '${SCRIPT_DIR}/env.sh' \&\& exec '${WS_DIR}/.venv-ros/bin/python' -m baxter_teleop.diagnostics.correction_plot --arm ${plot_arm}) > /dev/null 2>\&1 \& VIZ_PIDS+=(\$!)" \
         "${RUN_DIR}/record_prompt.sh"
 fi
 
@@ -349,7 +378,33 @@ LAYOUT
             "${RUN_DIR}/terminator.config"
     fi
     terminator -u -g "${RUN_DIR}/terminator.config" -l teleop --working-directory "${WS_DIR}" &
-    echo "Teleop opened in a new Terminator window (one pane per arm, recorder ready below). Click a pane to give it keyboard focus."
+    TERM_PID=$!
+    cleanup_run() {
+        local f p
+        for f in "${STATE_DIR}"/*.pid; do
+            [[ -r "$f" ]] || continue
+            p=$(<"$f")
+            if [[ -n "$p" ]]; then
+                pkill -INT -P "$p" 2>/dev/null || true
+                kill -INT "$p" 2>/dev/null || true
+            fi
+        done
+        sleep 0.2
+        kill "$TERM_PID" 2>/dev/null || true
+        for f in "${STATE_DIR}"/*.pid; do
+            [[ -r "$f" ]] || continue
+            p=$(<"$f")
+            if [[ -n "$p" ]]; then
+                pkill -TERM -P "$p" 2>/dev/null || true
+                kill -TERM "$p" 2>/dev/null || true
+            fi
+        done
+        rm -rf "$STATE_DIR"
+    }
+    trap cleanup_run EXIT
+    trap 'exit 130' INT TERM HUP
+    echo "Teleop opened in a new Terminator window (one pane per arm, recorder ready below). Ctrl+C here or ESC in teleop to close."
+    wait "$TERM_PID" 2>/dev/null || true
 else
     # tmux: one window per arm, then the recorder with --record
     for arm in "${ARM_LIST[@]}"; do
