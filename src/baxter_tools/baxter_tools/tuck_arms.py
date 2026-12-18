@@ -143,7 +143,7 @@ class Tuck(object):
 
     def _move_to(self, tuck, disabled):
         for limb in self._limbs:
-            self._arms[limb].set_joint_position_speed(0.35)
+            self._arms[limb].set_joint_position_speed(0.45)
             if disabled[limb]:
                 self._disable_pub[limb].publish(Empty())
 
@@ -176,8 +176,8 @@ class Tuck(object):
                         target,
                         measured,
                         self._period,
-                        max_vel=0.3,
-                        max_acc=0.6,
+                        max_vel=0.38,
+                        max_acc=0.75,
                         max_lead=0.15,
                     )
                     self._arms[limb].set_joint_positions(cmd[limb])
