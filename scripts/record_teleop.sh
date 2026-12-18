@@ -37,7 +37,7 @@ TOPICS+='|^/robot/(range|accelerometer)/.*'  # hand IR range (distance to what's
 TOPICS+='|^/teleop/.*|^/kinesthetic/.*|^/vive/.*|^/libsurvive/.*|^/sim/.*'
 TOPICS+='|^/robot/digital_io/(left|right)_(lower_cuff|upper_button|lower_button)/state$'  # cuff squeeze (zero-g takeover), gripper buttons
 TOPICS+='|^/policy/.*'  # a policy's chunks, plans, targets and engagement
-# the policies' cameras: the wrist cameras as the policies see them (processed: camera_correction_node.py's
+# the policies' cameras: the wrist cameras as the policies see them (processed: baxter_interface cameras node's
 # vignetting, white balance and gamma), and raw beside them for reference
 CAMERAS=(/cameras/left_hand_camera/image/processed /cameras/right_hand_camera/image/processed
     /cameras/left_hand_camera/image /cameras/right_hand_camera/image /cameras/third_eye/color/image_raw)

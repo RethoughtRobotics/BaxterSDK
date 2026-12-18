@@ -63,6 +63,17 @@ def seed_list(text):
     return seeds
 
 
+def load_rows(path):
+    """Load non-empty JSON-lines records from `path`, or return [] if missing."""
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def append_row(path, row):
+    """Append one JSON-serializable record line to `path`."""
+    with path.open('a') as f:
+        f.write(json.dumps(row) + '\n')
+
+
 class Evaluator:
     def __init__(self, node, task, arm='left', home_topic='/vive/right/b_button', cup_color='blue', stall=STALL):
         self.node, self.task, self.arm, self.scene = node, task, arm, Scene(node, cup_color)
@@ -178,9 +189,7 @@ class Evaluator:
 
     def run(self, seeds, out, timeout=TIMEOUT, randomize_lighting=True, bags=None, bag_images=False, ready=900.0):
         out = Path(out)
-        done = set()
-        if out.exists():
-            done = {json.loads(line)['seed'] for line in out.read_text().splitlines() if line.strip()}
+        done = {r['seed'] for r in load_rows(out)}
         todo = [s for s in seeds if s not in done]
         print(f'{len(todo)} attempts ({len(seeds) - len(todo)} already in {out})', flush=True)
         if not todo:
@@ -192,8 +201,7 @@ class Evaluator:
             layout, lighting = next(conditions(self.task, seed, randomize_lighting))
             bag = Path(bags) / f'seed_{seed:04d}' if bags else None
             row = self.attempt(seed, layout, lighting, timeout, bag, topics)
-            with out.open('a') as f:
-                f.write(json.dumps(row) + '\n')
+            append_row(out, row)
             print(
                 f'seed {seed}: {"success in " + str(row["time"]) + " s" if row["success"] else row["failure"]}, '
                 f'phase {row["phase"]}',

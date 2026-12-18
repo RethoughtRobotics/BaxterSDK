@@ -16,6 +16,8 @@ if [[ " $* " =~ \ (-h|--help)\  ]]; then sed -n '2,/^$/{/^#/s/^# \{0,1\}//p}' "$
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WS_DIR="$(realpath "${SCRIPT_DIR}/..")"
+# shellcheck source=scripts/fleet_common.sh
+source "${SCRIPT_DIR}/fleet_common.sh"
 MODEL="$(realpath "$1")" OUT="$(realpath -m "$2")"
 shift 2
 EVAL_ARGS=() SEEDS=1000-1049 ROBOTS=10 GPUS=1
@@ -49,8 +51,7 @@ for i in $(seq 0 $((ROBOTS - 1))); do
     pids+=($!)
     start=$((start + n))
 done
-status=0
-for p in "${pids[@]}"; do wait "$p" || status=$?; done
+wait_fleet "${pids[@]}" && status=0 || status=$?
 
 cat "$OUT"/sim_*.jsonl > "$OUT/eval.jsonl" 2> /dev/null || true
 python3 - "$OUT/eval.jsonl" "$total" <<'PY'
