@@ -19,6 +19,3 @@ uv run pytest                # smoke test
 
 `--ros` options: `--no-viewer`, `--empty` (scene object moved out of reach, for controller tests),
 `--no-table`. Use a separate `ROS_DOMAIN_ID` from the real robot.
-
-`python -m baxter_mujoco.contacts <bag>/joints.npz` replays recorded joint angles kinematically and lists
-the contacts the arms made.
