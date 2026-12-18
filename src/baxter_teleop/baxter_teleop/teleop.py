@@ -159,7 +159,9 @@ class Teleop:
         )
         self.velocity_output = VelocityOutput(self.limb, self.joint_names, self.joint_acceleration_limits, self.dt)
         self.raw_output = None
-        self._release_hold = False  # a let-go hold is playing (--input plan --torque): no position hold over it
+        self._release_hold_until = (
+            0.0  # brief post-cuff hold (--input plan --torque) before handing off to position mode
+        )
         self._wall_active = False
         self._wall_until = 0.0
         self._wall_suppressed_at = 0.0
@@ -181,7 +183,7 @@ class Teleop:
                     np.array([JC_VELOCITY[name.rsplit('_', 1)[-1]] for name in self.joint_names]),
                     yield_to=lambda: self._wall_active,
                 )
-                self._while_held, self._release_hold = send, False
+                self._while_held, self._release_hold_until = send, 0.0
             self.raw_output = ReplayStream(send, lambda: self.node.get_clock().now().nanoseconds * 1e-9)
             self.raw_output.guard = RobotCollisionGuard(arm)
             self.raw_output.start()
@@ -354,7 +356,7 @@ class Teleop:
         elif self._wall_active or now < self._wall_until:
             self._wall_active = False
             self._wall_until = 0.0
-            if not self._release_hold:
+            if now >= self._release_hold_until:
                 self.limb.set_joint_positions(self.limb.joint_angles())
 
     def _servo_q(self, q_meas):
@@ -514,10 +516,10 @@ class Teleop:
                         self.telemetry.goal(target.goal)
                     if plan is not None:
                         self.raw_output.play(*plan)
-                        moving, self._release_hold = True, False
-                    elif moving and not self._release_hold:  # a let-go's hold plays until the next plan
+                        moving, self._release_hold_until = True, 0.0
+                    elif (moving or self.raw_output.active) and time.monotonic() >= self._release_hold_until:
                         self._hold()
-                        moving = False
+                        moving, self._release_hold_until = False, 0.0
                     continue
                 if self.servo_feedback == 'setpoint':
                     tcp_position, tcp_rotation = self.kinematics.tcp(self._servo_q(q_meas))
@@ -605,12 +607,13 @@ class Teleop:
             # Torque only while held: released, the plan restarts from where the hand left the arm, in position mode.
             held = self._cuff.held
             if self.torque_when_held and cuff_was_held and not held:
-                # Let go: hold the arm where the hand left it (the stream's own hold took over at once), and the next
-                # plan starts from there.
                 target.reset()
-                self.raw_output.hold_at(self._current_q())
-                self._while_held.unlatch()
-                self._release_hold = True
+                if self.raw_output.active:
+                    self.raw_output.hold_at(self._current_q())
+                    self._while_held.unlatch()
+                    self._release_hold_until = time.monotonic() + 0.3
+                else:
+                    self.limb.set_joint_positions(self.limb.joint_angles())
             elif (
                 cuff_was_squeezed
                 and not squeezed
