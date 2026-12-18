@@ -24,6 +24,9 @@ Topics in this Section
   self-collision guard.
 - :doc:`coordinate_frames`: TF tree, base vs tool frames, TCP offset, and VR anchor frames.
 
-.. note::
+.. figure:: ../_static/images/overview.png
+   :alt: Baxter ROS 2 SDK and Baxter Bridge architecture overview
+   :align: center
+   :width: 90%
 
-   **Placeholder:** Add high-level system block diagram (onboard robot, bridge, ROS 2 nodes).
+   High-level architecture connecting Baxter's onboard ROS 1 stack to ROS 2 over Zenoh.

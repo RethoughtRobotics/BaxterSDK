@@ -15,9 +15,36 @@ Hardware Overview
   stream simultaneously due to Baxter's internal USB bandwidth).
 - **Head Display:** 1024x600 screen (``/robot/xdisplay``).
 
-.. note::
+.. figure:: ../_static/images/baxter_joint_names.png
+   :alt: Baxter 7-DOF arm joint naming diagram
+   :align: center
+   :width: 55%
 
-   **Placeholder:** Add labeled hardware overview diagram and joint naming figure.
+   Baxter 7-DOF arm joint naming (``s0, s1, e0, e1, w0, w1, w2``). Source: archived Rethink Robotics SDK wiki.
+
+.. figure:: ../_static/images/baxter_link_lengths.png
+   :alt: Baxter arm link lengths and physical dimensions
+   :align: center
+   :width: 65%
+
+   Baxter link lengths and dimensions. Source: archived Rethink Robotics SDK wiki.
+
+Workspace Range of Motion
+-------------------------
+
+.. figure:: ../_static/images/baxter_range_motion_1.png
+   :alt: Baxter workspace range of motion view 1
+   :align: center
+   :width: 65%
+
+   Workspace envelope (top/front reach). Source: archived Rethink Robotics SDK wiki.
+
+.. figure:: ../_static/images/baxter_range_motion_2.png
+   :alt: Baxter workspace range of motion view 2
+   :align: center
+   :width: 55%
+
+   Workspace envelope (side reach). Source: archived Rethink Robotics SDK wiki.
 
 Network Connection
 ------------------

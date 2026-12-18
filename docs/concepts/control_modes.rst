@@ -25,7 +25,35 @@ Overview
 - Use ``baxter_teleop`` + ``baxter_bringup`` for low-latency cartesian teleoperation
   (VR/keyboard), kinesthetic teaching, and closed-loop policy execution.
 
-.. note::
+Control Loop Diagrams
+---------------------
 
-   **Placeholder:** Add timing diagram comparing Position, Raw Position (``raw_id``),
-   Velocity, and Torque command rates and latency characteristics.
+The four onboard arm control loops (from the archived Rethink Robotics SDK wiki):
+
+.. figure:: ../_static/images/joint_position_control.png
+   :alt: Baxter Joint Position Control loop
+   :align: center
+   :width: 80%
+
+   Joint Position Control mode (onboard trajectory smoothing and spring/gravity compensation).
+
+.. figure:: ../_static/images/raw_joint_position_control.png
+   :alt: Baxter Raw Joint Position Control loop
+   :align: center
+   :width: 80%
+
+   Raw Joint Position Control mode (direct high-rate setpoints used by ``baxter_teleop``).
+
+.. figure:: ../_static/images/joint_velocity_control.png
+   :alt: Baxter Joint Velocity Control loop
+   :align: center
+   :width: 80%
+
+   Joint Velocity Control mode.
+
+.. figure:: ../_static/images/joint_torque_control.png
+   :alt: Baxter Joint Torque Control loop
+   :align: center
+   :width: 80%
+
+   Joint Torque Control mode (used for compliant hand guiding and policy cuff corrections).
