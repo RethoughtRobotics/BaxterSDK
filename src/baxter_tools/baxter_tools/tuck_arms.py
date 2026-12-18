@@ -196,7 +196,8 @@ class Tuck(object):
             for limb in self._limbs:
                 self._arms[limb].set_joint_position_speed(0.3)
 
-        if self._tuck and any(self._arm_state['collide'][limb] for limb in self._limbs):
+        should_disable = self._tuck and self._arm_filter is None
+        if should_disable and any(self._arm_state['collide'][limb] for limb in self._limbs):
             self._rs.disable(self._node)
         return
 
@@ -257,7 +258,8 @@ class Tuck(object):
         if not self._done:
             self._node.get_logger().warn('Aborting: Shutting down safely...')
         colliding = any(self._arm_state['collide'][limb] for limb in self._limbs)
-        if (self._tuck or not self._done) and colliding:
+        should_disable = (self._tuck and self._arm_filter is None) or not self._done
+        if should_disable and colliding:
             sync.stream_until(
                 self._node,
                 test=lambda: not self._rs.state().enabled,
