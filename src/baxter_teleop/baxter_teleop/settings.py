@@ -31,18 +31,28 @@ def joint_names(arm):
     return [f'{arm}_{joint}' for joint in JOINTS]
 
 
-def settings_path():
-    source = Path(__file__).resolve().parents[1] / 'config' / 'teleop.yaml'
+def _config_path(filename):
+    source = Path(__file__).resolve().parents[1] / 'config' / filename
     if source.exists():
         return source
     from ament_index_python.packages import get_package_share_directory
 
-    return Path(get_package_share_directory('baxter_teleop')) / 'config' / 'teleop.yaml'
+    return Path(get_package_share_directory('baxter_teleop')) / 'config' / filename
+
+
+def settings_path():
+    return _config_path('teleop.yaml')
+
+
+def vr_settings_path():
+    return _config_path('vr.yaml')
 
 
 with open(settings_path()) as f:
     _settings = yaml.safe_load(f)
-DEFAULTS = dict(_settings['defaults'])
+with open(vr_settings_path()) as f:
+    _vr_settings = yaml.safe_load(f) or {}
+DEFAULTS = {**_settings['defaults'], **_vr_settings}
 TCP_OFFSET = _settings['tcp']['offset']  # 'measured', 'urdf' or [x, y, z] in the wrist frame
 LIMITS = JointLimitTable(**{name: tuple(float(x) for x in v) for name, v in _settings['joint_limits'].items()})
 

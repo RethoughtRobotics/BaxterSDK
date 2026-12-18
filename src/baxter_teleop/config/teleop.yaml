@@ -1,15 +1,12 @@
 ---
-# Default settings for baxter_teleop (loaded by settings.py; rebuild package after edits).
+# Default controller and robot physics settings for baxter_teleop (loaded by settings.py).
+# VR and operator behavior defaults live in vr.yaml.
 
 defaults:
   output: raw_id
   servo_feedback: setpoint
   posture_gain: 0.5
   joint_accel_scale: 0.5
-  vr_gain: 2.0
-  vr_linear_speed: 0.3
-  vr_angular_speed: 1.0
-  vr_config: vr_axes_raw_id.yaml
 
 # Joint order: s0, s1, e0, e1, w0, w1, w2.
 joint_limits:

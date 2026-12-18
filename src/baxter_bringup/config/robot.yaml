@@ -1,5 +1,6 @@
 ---
-# Default settings for baxter_bringup/launch/robot.launch.py.
+# Default stack settings for baxter_bringup/launch/robot.launch.py.
+# Teleop and VR behavior defaults live in baxter_teleop/config/vr.yaml.
 # Override any field from the command line, e.g.:
 #   ros2 launch baxter_bringup robot.launch.py mode:=policy arm:=both
 # Or pass a custom YAML file with config:=/path/to/robot.yaml.
@@ -9,10 +10,5 @@ arm: both
 camera: auto
 camera_type: zed
 wrist_cameras: auto
-torque: true
-no_gripper: false
-binary_gripper: ''
-swap: false
-suppress_collision_avoidance: false
 session: ''
 sim: false
