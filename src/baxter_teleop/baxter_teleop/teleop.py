@@ -129,7 +129,9 @@ class Teleop:
         # The TCP offset in the wrist frame: teleop.yaml's tcp.offset, or [0, 0, tcp_offset] if given.
         offset = TCP_OFFSET if tcp_offset is None else [0.0, 0.0, float(tcp_offset)]
         if offset == 'measured':  # the robot's endpoint, which includes the fitted gripper and fingers
-            self.kinematics.measure_tcp_offset(self.node, self.limb, self._current_q)
+            self.kinematics.measure_tcp_offset(
+                self.node, self.limb, self._current_q, executor=self.executor
+            )
         elif offset != 'urdf':  # 'urdf': ArmKinematics starts at the URDF gripper frame
             offset = np.asarray(offset, dtype=np.float32)
             if offset.shape != (3,):
