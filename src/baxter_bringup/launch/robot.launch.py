@@ -11,12 +11,46 @@ import os
 import re
 from pathlib import Path
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import AnyLaunchDescriptionSource, PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+
+def _default_config_path() -> Path:
+    source = Path(__file__).resolve().parents[1] / 'config' / 'robot.yaml'
+    if source.is_file():
+        return source
+    return Path(get_package_share_directory('baxter_bringup')) / 'config' / 'robot.yaml'
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return str(value)
+
+
+def _read_yaml_mapping(path: Path) -> dict[str, str]:
+    with open(path) as handle:
+        data = yaml.safe_load(handle) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f'Expected mapping in {path}, got {type(data).__name__}')
+    return {str(k): _stringify(v) for k, v in data.items()}
+
+
+def load_defaults(config_path: str | Path | None = None) -> dict[str, str]:
+    """Load stringified launch defaults from robot.yaml, optionally overlaid by config_path."""
+    defaults = _read_yaml_mapping(_default_config_path())
+    if config_path:
+        override = Path(config_path)
+        if override.resolve() != _default_config_path().resolve():
+            defaults.update(_read_yaml_mapping(override))
+    return defaults
 
 
 def _parse_bool(value: str) -> bool:
@@ -64,25 +98,32 @@ def _resolve_rethought_ai_dir() -> Path | None:
     return None
 
 
-def build_actions(params: dict[str, str]) -> list:
-    """Build ROS 2 launch actions from resolved string launch arguments."""
-    mode = params['mode'].strip().lower()
+def build_actions(params: dict[str, str], config_path: str | Path | None = None) -> list:
+    """Build ROS 2 launch actions from YAML defaults overlaid with launch arguments."""
+    resolved = load_defaults(config_path)
+    for key, value in params.items():
+        if value != '':
+            resolved[key] = value
+
+    mode = resolved['mode'].strip().lower()
     if mode not in ('vr', 'hand', 'policy'):
         raise ValueError(f"mode must be 'vr', 'hand', or 'policy', got '{mode}'")
 
-    arm_arg = params['arm'].strip().lower()
+    arm_arg = resolved['arm'].strip().lower()
     if arm_arg not in ('left', 'right', 'both'):
         raise ValueError(f"arm must be 'left', 'right', or 'both', got '{arm_arg}'")
     arms = ('left', 'right') if arm_arg == 'both' else (arm_arg,)
 
-    sim = _parse_bool(params['sim'])
-    swap = _parse_bool(params['swap'])
-    torque = _parse_bool(params['torque'])
-    no_gripper = _parse_bool(params['no_gripper'])
-    binary_gripper = params['binary_gripper'].strip()
-    suppress_ca = _parse_bool(params['suppress_collision_avoidance'])
-    session = params['session'].strip()
-    camera_type = params['camera_type'].strip().lower()
+    sim = _parse_bool(resolved['sim'])
+    swap = _parse_bool(resolved['swap'])
+    torque = _parse_bool(resolved['torque'])
+    no_gripper = _parse_bool(resolved['no_gripper'])
+    binary_gripper = resolved['binary_gripper'].strip()
+    if binary_gripper.lower() == 'none':
+        binary_gripper = ''
+    suppress_ca = _parse_bool(resolved['suppress_collision_avoidance'])
+    session = resolved['session'].strip()
+    camera_type = resolved['camera_type'].strip().lower()
     if camera_type not in ('zed', 'realsense'):
         raise ValueError(f"camera_type must be 'zed' or 'realsense', got '{camera_type}'")
 
@@ -95,13 +136,13 @@ def build_actions(params: dict[str, str]) -> list:
         if session.endswith('_') or '__' in session:
             raise ValueError(f"Session name '{session}' must not end with '_' or contain '__'")
 
-    camera_arg = params['camera'].strip().lower()
+    camera_arg = resolved['camera'].strip().lower()
     if camera_arg == 'auto':
         use_camera = (mode == 'policy' or bool(session)) and not sim
     else:
         use_camera = _parse_bool(camera_arg)
 
-    wrist_arg = params['wrist_cameras'].strip().lower()
+    wrist_arg = resolved['wrist_cameras'].strip().lower()
     use_wrist_cameras = (not sim) if wrist_arg == 'auto' else _parse_bool(wrist_arg)
 
     actions = []
@@ -210,58 +251,79 @@ def _launch_setup(context, *args, **kwargs):
         'session',
         'sim',
     )
+    config_path = LaunchConfiguration('config').perform(context).strip() or None
     params = {k: LaunchConfiguration(k).perform(context) for k in keys}
-    return build_actions(params)
+    return build_actions(params, config_path=config_path)
 
 
 def generate_launch_description():
     """Generate the Baxter bringup launch description."""
+    default_cfg = str(_default_config_path())
     return LaunchDescription([
         DeclareLaunchArgument(
-            'mode',
-            default_value='vr',
-            description='Operating mode: vr (VR teleop), hand (kinesthetic cuff teaching), or policy (plan executor)',
+            'config',
+            default_value=default_cfg,
+            description='Path to bringup defaults YAML file (default: baxter_bringup/config/robot.yaml)',
         ),
-        DeclareLaunchArgument('arm', default_value='both', description='Arms to control: left, right, or both'),
+        DeclareLaunchArgument(
+            'mode',
+            default_value='',
+            description='Operating mode: vr, hand, or policy (empty uses config YAML)',
+        ),
+        DeclareLaunchArgument(
+            'arm',
+            default_value='',
+            description='Arms to control: left, right, or both (empty uses config YAML)',
+        ),
         DeclareLaunchArgument(
             'camera',
-            default_value='auto',
-            description='Launch third_eye camera: auto (on for policy/session), true, or false',
+            default_value='',
+            description='Third-eye camera: auto, true, or false (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
-            'camera_type', default_value='zed', description='Third-eye camera type: zed or realsense'
+            'camera_type',
+            default_value='',
+            description='Third-eye camera type: zed or realsense (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'wrist_cameras',
-            default_value='auto',
-            description='Launch wrist camera processing node: auto (on unless sim:=true), true, or false',
+            default_value='',
+            description='Wrist camera processing node: auto, true, or false (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'torque',
-            default_value='true',
-            description='With mode:=policy, use torque mode while cuff is held (true or false)',
+            default_value='',
+            description='With mode:=policy, use torque mode while cuff is held (empty uses config YAML)',
         ),
-        DeclareLaunchArgument('no_gripper', default_value='false', description='Leave gripper control to cuff buttons'),
+        DeclareLaunchArgument(
+            'no_gripper',
+            default_value='',
+            description='Leave gripper control to cuff buttons (empty uses config YAML)',
+        ),
         DeclareLaunchArgument(
             'binary_gripper',
             default_value='',
-            description='Optional binary gripper threshold B in (0, 0.5] (empty keeps analog)',
+            description='Optional binary gripper threshold B in (0, 0.5] or none (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'swap',
-            default_value='false',
-            description='With mode:=vr, stand beside Baxter instead of facing it',
+            default_value='',
+            description='With mode:=vr, stand beside Baxter instead of facing it (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'suppress_collision_avoidance',
-            default_value='false',
-            description='Suppress Baxter onboard collision avoidance on active arms while teleop runs',
+            default_value='',
+            description='Suppress Baxter onboard collision avoidance on active arms (empty uses config YAML)',
         ),
         DeclareLaunchArgument(
             'session',
             default_value='',
-            description='Optional RethoughtAI recording session name (letters, digits, _, ., -)',
+            description='Optional RethoughtAI recording session name (empty uses config YAML)',
         ),
-        DeclareLaunchArgument('sim', default_value='false', description='Simulation mode (skips hardware cameras)'),
+        DeclareLaunchArgument(
+            'sim',
+            default_value='',
+            description='Simulation mode (empty uses config YAML)',
+        ),
         OpaqueFunction(function=_launch_setup),
     ])
