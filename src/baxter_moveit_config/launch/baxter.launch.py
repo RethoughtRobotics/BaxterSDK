@@ -54,17 +54,22 @@ def _launch_setup(context, *args, **kwargs):
                 '--frame-id', 'base', '--child-frame-id', 'reference/base',
             ],
         ),
-        # Robot state publisher fed by real (or mock) joint states.
-        # ignore_timestamp avoids TF_OLD_DATA conflicts with the bridge's own TF.
+        # Publish /robot_description; on real hardware the baxter-zenoh bridge owns /tf with
+        # Baxter's clock, so keep this RSP off /tf to avoid 2026-vs-2013 TF_OLD_DATA conflicts.
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
             output='screen',
-            parameters=[
-                moveit_config.robot_description,
-                {'ignore_timestamp': True},
-            ],
-            remappings=[('/joint_states', joint_states_topic)],
+            parameters=[moveit_config.robot_description],
+            remappings=(
+                [('/joint_states', joint_states_topic)]
+                if use_mock_hardware
+                else [
+                    ('/joint_states', joint_states_topic),
+                    ('/tf', 'baxter_rsp/tf'),
+                    ('/tf_static', 'baxter_rsp/tf_static'),
+                ]
+            ),
         ),
     ]
 
