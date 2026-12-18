@@ -55,7 +55,7 @@ def test_robot_collision_guard_allows_untuck_and_blocks_head():
     assert guard.allows(near_head, HOME)  # retreating is always allowed
 
 
-def test_robot_collision_guard_blocks_arm_collision_and_exempts_grippers():
+def test_robot_collision_guard_blocks_arm_collision_and_exempts_w2_down():
     from baxter_teleop.tcp_ik import solve
     from scipy.spatial.transform import Rotation
 
@@ -63,14 +63,14 @@ def test_robot_collision_guard_blocks_arm_collision_and_exempts_grippers():
     right_kin = ArmKinematics('right')
     guard = RobotCollisionGuard('left')
 
-    # Bring both wrists/forearms close at center chest height -> arm links collide
-    q_r, _ = solve(right_kin, HOME * np.array([-1, 1, -1, 1, -1, 1, -1]), np.array([0.55, 0.02, 0.35]),
-                   Rotation.from_euler('xyz', [np.pi, 0, 0]))
-    q_l, _ = solve(left_kin, HOME, np.array([0.55, 0.02, 0.35]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
-    guard.set_other_arm(q_r)
-    assert not guard.allows(HOME, q_l)
+    # Bring left wrist/gripper straight into right lower_forearm -> blocked (w2-down still checks non-w2 links)
+    q_r_arm = HOME * np.array([-1, 1, -1, 1, -1, 1, -1])
+    right_forearm_pos = right_kin.points(q_r_arm)[1]  # near right wrist/forearm junction
+    q_l_hit, _ = solve(left_kin, HOME, right_forearm_pos + np.array([0.0, 0.0, 0.05]), Rotation.from_euler('xyz', [np.pi, 0, 0]))
+    guard.set_other_arm(q_r_arm)
+    assert not guard.allows(HOME, q_l_hit)
 
-    # Opposite grippers pointing inward close to each other while wrists remain apart -> exempt!
+    # Bring both wrists/grippers (w2 down) inward close together while forearms remain apart -> exempt!
     q_r_tip, _ = solve(
         right_kin, HOME * np.array([-1, 1, -1, 1, -1, 1, -1]), np.array([0.65, -0.02, 0.25]),
         Rotation.from_euler('xyz', [-np.pi / 2, 0, 0]),
