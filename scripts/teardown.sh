@@ -20,7 +20,7 @@ PATTERN="$STACK_PROCESSES"
 keep=" $$ "
 p=$PPID
 while [[ "$p" -gt 1 ]]; do keep+="$p "; p=$(ps -o ppid= -p "$p" | tr -d ' '); done
-targets() { for pid in $(pgrep -f -- "$PATTERN"); do [[ "$keep" == *" $pid "* ]] || echo "$pid"; done; }
+targets() { for pid in $(pgrep -u "$USER" -f -- "$PATTERN"); do [[ "$keep" == *" $pid "* ]] || echo "$pid"; done; }
 
 mapfile -t pids < <(targets)
 if $DRY; then
@@ -30,7 +30,7 @@ else
     for sig in INT TERM KILL; do  # politely first, so nodes and the sim run their own shutdown
         (( ${#pids[@]} )) || break
         kill -"$sig" "${pids[@]}" 2>/dev/null
-        for _ in 1 2 3 4 5; do sleep 1; mapfile -t pids < <(targets); (( ${#pids[@]} )) || break; done
+        for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; mapfile -t pids < <(targets); (( ${#pids[@]} )) || break; done
     done
     (( ${#pids[@]} )) && echo "Could not stop: ${pids[*]}"
 fi
