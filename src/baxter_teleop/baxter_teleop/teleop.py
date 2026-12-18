@@ -328,18 +328,21 @@ class Teleop:
             joint_position_limits=self.joint_position_limits,
             joint_acceleration_limits=self.joint_acceleration_limits,
         )
-        if self._guard is not None and not self._guard.allows(q, q + qdot_ik * self.dt):
-            qdot_ik = np.zeros_like(qdot_ik)
-            now = time.monotonic()
-            if now - self._guard_warn_at > 1.0:
-                self._guard_warn_at = now
-                self.node.get_logger().warn('Collision guard blocked step toward obstacle')
+        clipped_pair = None
+        if self._guard is not None:
+            qdot_ik, clipped_pair = self._guard.project(q, qdot_ik, self.dt)
+            if clipped_pair is not None:
+                now = time.monotonic()
+                if now - self._guard_warn_at > 2.0:
+                    self._guard_warn_at = now
+                    self.node.get_logger().warn(f'Collision guard projecting away from {clipped_pair}')
         if self.raw_output is not None:  # the setpoint generator limits acceleration and jerk itself
             self.raw_output.command(qdot_ik, q_meas)
             sent = self.raw_output.velocity
         else:
             sent = self.velocity_output.command(qdot_ik)
         self.telemetry.cycle(v_ee, 'base', q_meas, qdot_ik, sent)
+        return clipped_pair is not None
 
     def _hold(self):
         """Stop the raw setpoint stream, if any, and put the arm on position hold where it is."""
@@ -456,7 +459,9 @@ class Teleop:
                 if target.goal is not None:
                     self.telemetry.goal(target.goal)
                 if twist is not None:
-                    self.command_twist(twist)
+                    clipped = self.command_twist(twist)
+                    if clipped and hasattr(target, 'clamp_lead'):
+                        target.clamp_lead(tcp_position)
                     moving = True
                 elif moving:
                     self._hold()  # back to position mode holding the current pose

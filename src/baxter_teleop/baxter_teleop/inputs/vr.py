@@ -160,6 +160,19 @@ class VRTarget:
         """Re-anchor on the next cycle (e.g. after the arm was moved home)."""
         self.reference = None
 
+    def clamp_lead(self, tcp_position, max_lead=0.03):
+        """Pull `reference` forward when blocked so the goal cannot wind deep inside an obstacle."""
+        if self.reference is None or self.goal is None:
+            return
+        err = self.goal[0] - np.asarray(tcp_position, dtype=float)
+        dist = float(np.linalg.norm(err))
+        if dist <= max_lead:
+            return
+        p0, R0, offset0, rotation0 = self.reference
+        excess = err * (1.0 - max_lead / dist)
+        shift = excess if self.linear_frame == 'base' else R0.inv().apply(excess)
+        self.reference = (p0 - shift, R0, offset0, rotation0)
+
 
 class Takeover:
     """A policy's VRTarget that the operator's own VRTarget overrides while it is clutched (trackpad
