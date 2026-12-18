@@ -163,7 +163,7 @@ def parser():
         choices=['measured', 'setpoint'],
         default=None,
         help='what the pose servo closes on: the measured arm or, with a raw output, its own setpoint, so '
-        'the Cartesian loop cannot hunt on joint friction (pick-and-place bag 20261016_212004); default: '
+        'the Cartesian loop cannot hunt on joint friction; default: '
         f'{DEFAULTS["servo_feedback"]} with a raw output, measured with velocity',
     )
     p.add_argument(
@@ -171,14 +171,14 @@ def parser():
         type=float,
         default=1.0,
         help='scale the joint acceleration limits (4 rad/s^2 shoulder/elbow, 6 wrist); raw outputs overshoot '
-        'reversals when the servo asks for more than the limit allows (VR bag 20261016_211106: 39-44%% of cycles)',
+        'reversals when the servo asks for more than the limit allows',
     )
     p.add_argument(
         '--posture-gain',
         type=float,
         default=DEFAULTS['posture_gain'],
         help='pull the elbow toward untuck in the null space of the hand task, in 1/s (0 = off; default: '
-        '%(default)s); 1/s cost circle tracking in the sim (posture_damping report), 0.5 did not',
+        '%(default)s); 0.5 avoids excess damping along curved paths',
     )
     p.add_argument(
         '--null',

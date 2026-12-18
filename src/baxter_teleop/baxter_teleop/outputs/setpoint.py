@@ -3,8 +3,7 @@
 The teleop's IK produces a joint velocity every control cycle (~75 Hz, jittery). Baxter's
 RAW_POSITION_MODE wants positions, and its inverse dynamics feedforward wants (q, qdot, qddot)
 that agree with each other. Integrating the IK velocity per cycle gives a staircase setpoint
-and a noisy finite-difference qddot, which roughly doubled 2.5-50 Hz wrist vibration on the
-robot (bags 20261016_200134 / _200606).
+and a noisy finite-difference qddot, which increases 2.5-50 Hz wrist vibration on the robot.
 
 This generator runs at its own fixed rate and treats each IK velocity as a *target*: Ruckig's
 velocity control interface plans a time-optimal, jerk-limited transition to it within the

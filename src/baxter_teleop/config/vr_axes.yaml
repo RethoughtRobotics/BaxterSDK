@@ -12,8 +12,7 @@ angular_axes: [+z, -x, +y]
 
 # Per TCP axis velocity scale [x, y, z], applied before the speed caps. The servo loop gain
 # is --vr-gain x scale. Baxter's TCP lags its commands by ~0.12 s (translation) and ~0.09 s
-# (rotation), so keep the loop gain under ~6/s linear and ~9/s angular or the arm rings
-# (circle_clockwise_20261001_184937: gain 15/s on rotation rang the wrist at 2-2.3 Hz).
+# (rotation), so keep the loop gain under ~6/s linear and ~9/s angular to avoid wrist ringing.
 linear_scale: [2.0, 2.0, 2.0]
 angular_scale: [1.5, 1.5, 1.5]
 

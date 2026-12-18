@@ -14,28 +14,24 @@ its motion reaches the arm, plus the hand's residual:
                     the arm, streams nothing, and re-anchors the policy where the hand leaves the arm
 
 Let go below 1, the setpoint starts where the arm is and glides back to the plan over `return_time` (Glide),
-while K climbs back to 100 at MAX_RAISE. Measured on the left arm (FinalProject/data/probes/20261215_*):
-- FLOOR: below about 15 % Baxter's position loop pumps energy into swings of up to 1.2 rad (a fitted damping of
-  -4 to -11 N m s/rad against the joints' friction); at 20 the arm is calm.
-- MAX_RAISE: stiffening releases the spring's energy at once: a 0 to 100 step 1 rad from the setpoint lurched at
-  9.5 rad/s, and with the setpoint seeded at the arm (6 to 50 mrad off, the measurement being a few ms old) a
-  climb in 0.1 s still kicked 10 to 22 N m.
-- The residual: K alone cannot make the arm light. Its floor is 20 %, and a plan that moves far (the crate) stretches
-  even that spring hard (2 to 8 N m at 20 %). The offset is inputs.steer's admittance, driven by the hand's torque:
+while K climbs back to 100 at MAX_RAISE:
+- FLOOR: below about 15 % Baxter's position loop pumps energy into oscillations; at 20 % the arm is calm.
+- MAX_RAISE: stiffening releases stored spring energy at once, so ramping from a single seeded
+  measured pose keeps release forces bounded.
+- The residual: K alone cannot make the arm light. Its floor is 20 %, and a large motion stretches
+  even that spring hard. The offset is inputs.steer's admittance, driven by the hand's torque:
   the setpoint moves where the hand pushes, so the spring stops stretching. The hand's torque is the spring's,
   K (q - setpoint), so offset' = K (q - plan - offset) / D: a first-order lag onto the arm with time constant D / K.
-  D scales with K, so that time constant is the same at every slider value, the one of steer's softness 2 at full
-  K (its stability limit: phase margin 46 degrees at a 2000 N/m grip). Nothing measures the arm's position: a
-  setpoint built from it leads a moving arm once its lag is taken out, and that is negative damping (a held arm ran
-  away exponentially, crate run 2026-12-15 17:33). No leak while held: on an absolute plan a leak is a spring back to
-  the plan, the pull this removes.
-- The share of the policy's motion: with the setpoint on the full plan, the plan outran the residual (rate-capped
-  for stability) and stretched even the 20 % spring 100 to 250 mrad, 4 to 12 N m in the hand (crate run 17:45). At
-  s the arm sees 1 - s of the plan's motion since the grab, so the pull is about K (1 - s) times that motion. The
-  policy itself is not slowed: it plans and is recorded as ever. Changes of s while held move at SHARE_RATE.
+  D scales with K, so that time constant stays constant across slider values (phase margin ~46 deg at 2000 N/m).
+  Do not build the setpoint from the arm's measured position once lag is removed, as that introduces negative
+  damping and causes runaway while held. No leak while held: on an absolute plan a leak acts as a spring back
+  to the plan.
+- The share of the policy's motion: if the setpoint follows the full plan, it outruns the rate-capped residual
+  and stretches the spring against the hand. At slider s the arm sees (1 - s) of the plan's motion since the grab,
+  reducing hand force proportionally while the policy itself plans normally. Changes of s while held move at SHARE_RATE.
 - The glide: a setpoint left on the plan swings the softened arm back and past it. The measured pose seeds it once.
 While held, Baxter's contact safety and collision avoidance are suppressed too: a soft arm pushed by hand reads as a
-collision, and avoidance pushes the arm off where the hand takes it (the two arms work close in the crate task).
+collision, and avoidance pushes the arm off where the hand takes it.
 """
 
 import numpy as np

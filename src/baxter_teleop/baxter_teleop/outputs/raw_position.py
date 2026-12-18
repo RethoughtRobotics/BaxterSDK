@@ -20,8 +20,7 @@ Safety, in this order of precedence:
     backstop for a blocked arm, above the ~0.24 rad that 200 ms of raw-mode joint lag at
     1.2 rad/s produces in normal motion).
   - What is sent, offset included, never exceeds the joint velocity and acceleration limits (Limiter): the
-    generator's path keeps within them by construction, the offset does not, and the sum is what moves the arm
-    (crate run 2026-12-15: 20 rad/s^2 at the 99th percentile while steering, against 4).
+    generator's path keeps within them by construction, the offset does not, and the sum is what moves the arm.
 RAW_POSITION_MODE bypasses Baxter's collision avoidance.
 """
 
